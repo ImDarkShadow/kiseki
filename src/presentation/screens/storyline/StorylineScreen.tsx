@@ -72,14 +72,28 @@ export function StorylineScreen() {
 
   const renderItem = useCallback(({ item }: { item: StorylineItem }) => {
     if (item.type === 'year-header') {
-      return <Text style={styles.yearHeader}>{item.year}</Text>;
+      return (
+        <View style={styles.rowWrapper}>
+          <View style={styles.timelineLeftColumn} />
+          <Text style={styles.yearHeader}>{item.year}</Text>
+        </View>
+      );
     }
     if (item.type === 'month-header') {
+      const isCurrentMonth = item.year === new Date().getFullYear() && item.month === new Date().getMonth() + 1;
       return (
-        <View style={styles.monthPill}>
-          <Text style={styles.monthPillText}>
-            {monthName(`${item.year}-${String(item.month).padStart(2, '0')}-01`).toUpperCase()}
-          </Text>
+        <View style={styles.rowWrapper}>
+          <View style={styles.timelineLeftColumn}>
+            {/* The line starts from here downwards */}
+            <View style={[styles.timelineLine, { top: 12 }]} />
+          </View>
+          <View style={styles.contentColumn}>
+            <View style={[styles.monthPill, isCurrentMonth ? styles.monthPillCurrent : styles.monthPillPast]}>
+              <Text style={[styles.monthPillText, isCurrentMonth ? styles.monthPillTextCurrent : styles.monthPillTextPast]}>
+                {monthName(`${item.year}-${String(item.month).padStart(2, '0')}-01`).toUpperCase()}
+              </Text>
+            </View>
+          </View>
         </View>
       );
     }
@@ -91,58 +105,66 @@ export function StorylineScreen() {
       const timestampStr = formatEntryTimestamp(entry);
 
       return (
-        <View style={styles.entryRow}>
-          {/* Timeline dot */}
-          <View style={styles.timelineDot} />
+        <View style={styles.rowWrapper}>
+          {/* Timeline column */}
+          <View style={styles.timelineLeftColumn}>
+            <View style={styles.timelineLine} />
+            <View style={styles.timelineDot} />
+          </View>
 
-          {/* Card */}
-          <TouchableOpacity
-            style={styles.entryCard}
-            onPress={() => nav.navigate('DayView', { date: entry.date })}
-            activeOpacity={0.75}
-          >
-            {/* Timestamp */}
+          {/* Content column */}
+          <View style={styles.contentColumn}>
+            {/* Timestamp OUTSIDE the card */}
             <Text style={styles.entryTimestamp}>{timestampStr}</Text>
 
-            {/* Optional image */}
-            {hasImage && (
-              <View style={styles.imageWrap}>
-                <Image
-                  source={{ uri: (entry as any).imageUri }}
-                  style={styles.entryImage}
-                  resizeMode="cover"
-                />
-                {entry.title ? (
-                  <View style={styles.imageOverlay}>
-                    <Text style={styles.imageTitle}>{entry.title}</Text>
-                  </View>
-                ) : null}
-              </View>
-            )}
+            {/* Card */}
+            <TouchableOpacity
+              style={styles.entryCard}
+              onPress={() => nav.navigate('DayView', { date: entry.date })}
+              activeOpacity={0.75}
+            >
+              {/* Image (No padding) */}
+              {hasImage && (
+                <View style={styles.imageWrap}>
+                  <Image
+                    source={{ uri: (entry as any).imageUri }}
+                    style={styles.entryImage}
+                    resizeMode="cover"
+                  />
+                  {entry.title ? (
+                    <View style={styles.imageOverlay}>
+                      <Text style={styles.imageTitle}>{entry.title}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              )}
 
-            {/* Quote style */}
-            {isQuote && !hasImage ? (
-              <View style={styles.quoteBlock}>
-                <Text style={styles.quoteIcon}>"</Text>
-                <Text style={styles.quoteText}>{entry.body}</Text>
-              </View>
-            ) : (
-              <Text style={styles.entryBody} numberOfLines={hasImage ? 3 : 6}>
-                {entry.body}
-              </Text>
-            )}
-
-            {/* Tags */}
-            {tags.length > 0 && (
-              <View style={styles.tagRow}>
-                {tags.map((t, i) => (
-                  <View key={i} style={styles.tag}>
-                    <Text style={styles.tagText}>#{t}</Text>
+              {/* Text content (With padding) */}
+              <View style={styles.cardTextContent}>
+                {isQuote && !hasImage ? (
+                  <View style={styles.quoteBlock}>
+                    <Text style={styles.quoteIcon}>"</Text>
+                    <Text style={styles.quoteText}>{entry.body}</Text>
                   </View>
-                ))}
+                ) : (
+                  <Text style={styles.entryBody} numberOfLines={hasImage ? 3 : 6}>
+                    {entry.body}
+                  </Text>
+                )}
+
+                {/* Tags */}
+                {tags.length > 0 && (
+                  <View style={styles.tagRow}>
+                    {tags.map((t, i) => (
+                      <View key={i} style={styles.tag}>
+                        <Text style={styles.tagText}>#{t}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
               </View>
-            )}
-          </TouchableOpacity>
+            </TouchableOpacity>
+          </View>
         </View>
       );
     }
@@ -216,65 +238,89 @@ const styles = StyleSheet.create({
   scroll:      { flex: 1 },
   scrollContent: { paddingHorizontal: 20, paddingBottom: 120 },
 
-  // Year header
-  yearHeader:  {
-    fontSize: 36,
-    fontWeight: '700',
-    color: COLORS.primary,
-    letterSpacing: -1,
-    marginTop: 28,
-    marginBottom: 8,
-    paddingHorizontal: 4,
-  },
-
-  // Month pill
-  monthPill:   {
-    alignSelf: 'flex-start',
-    backgroundColor: COLORS.primary,
-    borderRadius: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginBottom: 16,
-    marginTop: 8,
-  },
-  monthPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.onPrimary,
-    letterSpacing: 2,
-  },
-
-  // Timeline row
-  entryRow:    {
+  // Timeline Layout
+  rowWrapper: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    marginBottom: 16,
+  },
+  timelineLeftColumn: {
+    width: 24,
+    alignItems: 'center',
+    marginRight: 16,
+  },
+  timelineLine: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 1,
+    backgroundColor: COLORS.outlineVariant + '40', // Subtle dark grey line
   },
   timelineDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
     backgroundColor: COLORS.outlineVariant,
-    marginTop: 18,
-    flexShrink: 0,
+    marginTop: 22, // align with the text block
+    zIndex: 2,
+  },
+  contentColumn: {
+    flex: 1,
+    paddingBottom: 24, // spacing between items
   },
 
-  // Entry card
-  entryCard:   {
-    flex: 1,
-    backgroundColor: COLORS.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant + '20',
-    borderRadius: 4,
-    padding: 16,
-    overflow: 'hidden',
+  // Year header
+  yearHeader:  {
+    fontSize: 32,
+    fontWeight: '700',
+    color: COLORS.primary,
+    letterSpacing: -1,
+    marginTop: 24,
+    marginBottom: 24,
   },
+
+  // Month pill
+  monthPill:   {
+    alignSelf: 'flex-start',
+    borderRadius: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginBottom: 8,
+    marginTop: 8,
+  },
+  monthPillCurrent: {
+    backgroundColor: COLORS.primary,
+  },
+  monthPillPast: {
+    backgroundColor: COLORS.surfaceContainerHigh,
+  },
+  monthPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 2,
+  },
+  monthPillTextCurrent: {
+    color: COLORS.onPrimary,
+  },
+  monthPillTextPast: {
+    color: COLORS.outline,
+  },
+
+  // Entry Card
   entryTimestamp: {
     fontSize: 12,
     color: COLORS.outline,
     fontFamily: 'monospace',
-    marginBottom: 10,
+    marginBottom: 8,
+    marginTop: 16,
+  },
+  entryCard:   {
+    backgroundColor: COLORS.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '20',
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  cardTextContent: {
+    padding: 16,
   },
   entryBody:   {
     fontSize: 15,
@@ -283,7 +329,7 @@ const styles = StyleSheet.create({
   },
 
   // Image in card
-  imageWrap:   { marginBottom: 12, borderRadius: 4, overflow: 'hidden' },
+  imageWrap:   { overflow: 'hidden' },
   entryImage:  { width: '100%', height: 180 },
   imageOverlay:{
     position: 'absolute',
@@ -291,8 +337,8 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     backgroundColor: 'rgba(0,0,0,0.55)',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   imageTitle:  { fontSize: 16, fontWeight: '600', color: '#fff' },
 
@@ -308,7 +354,7 @@ const styles = StyleSheet.create({
   },
 
   // Tags
-  tagRow:      { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 10 },
+  tagRow:      { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 12 },
   tag:         {
     backgroundColor: COLORS.surfaceContainer,
     borderRadius: 4,
@@ -339,11 +385,11 @@ const styles = StyleSheet.create({
   // FAB
   fab:         {
     position: 'absolute',
-    bottom: 90,
-    right: 20,
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    bottom: 40,
+    right: 24,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: COLORS.primary,
     justifyContent: 'center',
     alignItems: 'center',

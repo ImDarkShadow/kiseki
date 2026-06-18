@@ -121,7 +121,6 @@ export async function runV1Initial(db: DB): Promise<void> {
       date      UNINDEXED,
       title,
       body,
-      content='',
       tokenize='unicode61'
     );
   `);
@@ -139,16 +138,14 @@ export async function runV1Initial(db: DB): Promise<void> {
     CREATE TRIGGER IF NOT EXISTS entries_ad AFTER UPDATE OF deletedAt ON entries
     WHEN new.deletedAt IS NOT NULL AND old.deletedAt IS NULL
     BEGIN
-      INSERT INTO fts_entries(fts_entries, entryId, date, title, body)
-      VALUES ('delete', old.id, old.date, old.title, old.body);
+      DELETE FROM fts_entries WHERE entryId = old.id;
     END;
   `);
   await db.execute(`
     CREATE TRIGGER IF NOT EXISTS entries_au AFTER UPDATE ON entries
     WHEN new.deletedAt IS NULL
     BEGIN
-      INSERT INTO fts_entries(fts_entries, entryId, date, title, body)
-      VALUES ('delete', old.id, old.date, old.title, old.body);
+      DELETE FROM fts_entries WHERE entryId = old.id;
       INSERT INTO fts_entries(entryId, date, title, body)
       VALUES (new.id, new.date, new.title, new.body);
     END;

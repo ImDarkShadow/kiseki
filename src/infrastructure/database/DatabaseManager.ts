@@ -10,6 +10,8 @@
 import { open, type DB } from '@op-engineering/op-sqlite';
 import type { IVaultStorage } from '../vault/IVaultStorage';
 import { runV1Initial } from './migrations/v1_initial';
+import { runV2FixFts } from './migrations/v2_fix_fts';
+import { runV3FixFtsTriggers } from './migrations/v3_fix_fts_triggers';
 
 interface Migration {
   version: number;
@@ -19,6 +21,8 @@ interface Migration {
 
 const MIGRATIONS: Migration[] = [
   { version: 1, description: 'Initial schema', up: runV1Initial },
+  { version: 2, description: 'Fix FTS contentless table', up: runV2FixFts },
+  { version: 3, description: 'Fix FTS triggers', up: runV3FixFtsTriggers },
 ];
 
 export class DatabaseManager {

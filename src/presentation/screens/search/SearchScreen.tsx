@@ -1,5 +1,5 @@
 // src/presentation/screens/search/SearchScreen.tsx
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View, Text, TextInput, StyleSheet, TouchableOpacity, FlatList,
 } from 'react-native';
@@ -13,12 +13,35 @@ import { COLORS } from '@presentation/theme/colors';
 import { formatDate } from '@shared/utils/dateHelpers';
 import { useQuery } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import RNFS from 'react-native-fs';
 
 type Nav = NativeStackNavigationProp<MainStackParamList>;
+
+const RECENT_PATH = `${RNFS.DocumentDirectoryPath}/recent_searches.json`;
 
 export function SearchScreen() {
   const nav   = useNavigation<Nav>();
   const [query, setQuery] = useState('');
+  const [recent, setRecent] = useState<string[]>([]);
+
+  useEffect(() => {
+    RNFS.exists(RECENT_PATH).then(exists => {
+      if (exists) {
+        RNFS.readFile(RECENT_PATH, 'utf8').then(data => {
+          try { setRecent(JSON.parse(data)); } catch {}
+        });
+      }
+    });
+  }, []);
+
+  const saveRecent = useCallback((term: string) => {
+    if (term.trim().length < 2) return;
+    setRecent(prev => {
+      const next = [term.trim(), ...prev.filter(t => t !== term.trim())].slice(0, 10);
+      RNFS.writeFile(RECENT_PATH, JSON.stringify(next), 'utf8').catch(console.error);
+      return next;
+    });
+  }, []);
 
   const { data: results = [], isFetching } = useQuery({
     queryKey: ['search', query],
@@ -30,10 +53,31 @@ export function SearchScreen() {
     placeholderData: [],
   });
 
+  useEffect(() => {
+    if (query.trim().length >= 2 && results.length > 0 && !isFetching) {
+      const timer = setTimeout(() => {
+        saveRecent(query);
+      }, 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [query, results.length, isFetching, saveRecent]);
+
+  const handleResultPress = useCallback((date: string) => {
+    saveRecent(query);
+    nav.navigate('DayView', { date });
+  }, [nav, query, saveRecent]);
+
+  const handleClear = useCallback(() => {
+    if (results.length > 0) {
+      saveRecent(query);
+    }
+    setQuery('');
+  }, [results.length, query, saveRecent]);
+
   const renderItem = useCallback(({ item }: { item: SearchResult }) => (
     <TouchableOpacity
       style={styles.card}
-      onPress={() => nav.navigate('DayView', { date: item.entry.date })}
+      onPress={() => handleResultPress(item.entry.date)}
       activeOpacity={0.8}
     >
       <View style={styles.cardMeta}>
@@ -45,7 +89,7 @@ export function SearchScreen() {
         {item.snippet.replace(/<[^>]+>/g, '')}
       </Text>
     </TouchableOpacity>
-  ), [nav]);
+  ), [handleResultPress]);
 
   const showHint = query.trim().length < 2;
 
@@ -69,9 +113,10 @@ export function SearchScreen() {
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
+            onSubmitEditing={() => saveRecent(query)}
           />
           {query.length > 0 && (
-            <TouchableOpacity onPress={() => setQuery('')} style={styles.clearBtn}>
+            <TouchableOpacity onPress={handleClear} style={styles.clearBtn}>
               <MaterialIcons name="close" size={16} color={COLORS.outline} />
             </TouchableOpacity>
           )}
@@ -92,13 +137,26 @@ export function SearchScreen() {
             <Text style={styles.hintSub}> for prefix search.</Text>
           </View>
 
-          {/* Recent section (placeholder) */}
-          <View style={styles.recentCard}>
-            <View style={styles.recentHeader}>
-              <MaterialIcons name="history" size={16} color={COLORS.outline} />
-              <Text style={styles.recentLabel}>RECENT</Text>
+          {/* Recent section */}
+          {recent.length > 0 && (
+            <View style={styles.recentCard}>
+              <View style={styles.recentHeader}>
+                <MaterialIcons name="history" size={16} color={COLORS.outline} />
+                <Text style={styles.recentLabel}>RECENT</Text>
+              </View>
+              <View style={styles.recentChipRow}>
+                {recent.map(term => (
+                  <TouchableOpacity
+                    key={term}
+                    style={styles.recentChip}
+                    onPress={() => { setQuery(term); saveRecent(term); }}
+                  >
+                    <Text style={styles.recentChipText}>{term}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
             </View>
-          </View>
+          )}
         </View>
       ) : (
         <FlatList
@@ -193,6 +251,21 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.outline,
     letterSpacing: 2,
+  },
+  recentChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  recentChip: {
+    backgroundColor: COLORS.surfaceContainerHigh,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  recentChipText: {
+    fontSize: 14,
+    color: COLORS.onSurface,
   },
 
   // Results

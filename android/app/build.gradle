@@ -90,6 +90,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags "-O0", "-fno-lto"
+                abiFilters "arm64-v8a"
             }
         }
     }
@@ -117,6 +118,8 @@ android {
     packagingOptions {
         pickFirst '**/libcrypto.so'
         pickFirst '**/libssl.so'
+        // Exclude x86_64 — we only ship arm64-v8a
+        exclude 'lib/x86_64/**'
     }
 }
 

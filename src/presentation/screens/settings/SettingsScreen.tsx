@@ -1,7 +1,6 @@
-// src/presentation/screens/settings/SettingsScreen.tsx
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Linking,
+  View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Linking, Modal, TouchableWithoutFeedback
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVault } from '@app/providers/VaultProvider';
@@ -36,7 +35,8 @@ function SettingsRow({
 }
 
 export function SettingsScreen() {
-  const { lock } = useVault();
+  const { lock, sessionLockMs, setSessionLockMs } = useVault();
+  const [isPickerVisible, setPickerVisible] = useState(false);
 
   const handleLockNow = useCallback(() => {
     Alert.alert('Lock Vault', 'You will need your password to unlock again.', [
@@ -46,17 +46,15 @@ export function SettingsScreen() {
   }, [lock]);
 
   const handleChangeLockTimeout = useCallback(() => {
-    const options = SESSION_LOCK_OPTIONS.map(o => ({
-      text: o.label,
-      onPress: () => {
-        Alert.alert('Session Lock', `Timeout set to: ${o.label}`);
-      },
-    }));
-    Alert.alert('Session Lock Timeout', 'Choose how long to stay unlocked in background', [
-      ...options,
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    setPickerVisible(true);
   }, []);
+
+  const handleSelectTimeout = useCallback((val: number | null) => {
+    setSessionLockMs(val);
+    setPickerVisible(false);
+  }, [setSessionLockMs]);
+
+  const currentTimeoutLabel = SESSION_LOCK_OPTIONS.find(o => o.value === sessionLockMs)?.label ?? 'Unknown';
 
   const handleChangeSecurityLevel = useCallback(() => {
     Alert.alert(
@@ -96,7 +94,7 @@ export function SettingsScreen() {
           <View style={styles.divider} />
           <SettingsRow
             label="Session Lock Timeout"
-            value="5 minutes"
+            value={currentTimeoutLabel}
             onPress={handleChangeLockTimeout}
           />
           <View style={styles.divider} />
@@ -133,6 +131,45 @@ export function SettingsScreen() {
           <SettingsRow label="Github" onPress={handleGithub} external />
         </View>
       </ScrollView>
+
+      {/* Timeout Dropdown Modal */}
+      <Modal
+        visible={isPickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPickerVisible(false)}
+      >
+        <TouchableOpacity 
+          style={styles.modalOverlay} 
+          activeOpacity={1} 
+          onPress={() => setPickerVisible(false)}
+        >
+          <View style={styles.dropdownContainer}>
+            <Text style={styles.dropdownTitle}>Session Lock Timeout</Text>
+            <Text style={styles.dropdownSubtitle}>Choose how long to stay unlocked in background</Text>
+            
+            {SESSION_LOCK_OPTIONS.map((opt, i) => {
+              const isSelected = opt.value === sessionLockMs;
+              return (
+                <View key={i}>
+                  {i > 0 && <View style={styles.divider} />}
+                  <TouchableOpacity 
+                    style={styles.dropdownOption}
+                    onPress={() => handleSelectTimeout(opt.value)}
+                  >
+                    <Text style={[styles.dropdownOptionText, isSelected && styles.dropdownOptionTextSelected]}>
+                      {opt.label}
+                    </Text>
+                    {isSelected && (
+                      <MaterialIcons name="check" size={20} color={COLORS.primary} />
+                    )}
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -207,4 +244,54 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
   },
   dangerText:    { color: '#e57373' },
+
+  // Modal Dropdown Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  dropdownContainer: {
+    width: '100%',
+    backgroundColor: COLORS.surfaceContainer,
+    borderRadius: 16,
+    paddingVertical: 16,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '20',
+    shadowColor: '#000',
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  dropdownTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: COLORS.primary,
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  dropdownSubtitle: {
+    fontSize: 13,
+    color: COLORS.outline,
+    textAlign: 'center',
+    marginBottom: 16,
+    paddingHorizontal: 24,
+  },
+  dropdownOption: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 24,
+  },
+  dropdownOptionText: {
+    fontSize: 16,
+    color: COLORS.onSurface,
+  },
+  dropdownOptionTextSelected: {
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
 });

@@ -17,10 +17,10 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 const { width: SCREEN_W } = Dimensions.get('window');
 const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 
-// Smaller pixel size: fixed 14px with 3px gap
 const H_PAD = 40; // paddingHorizontal * 2
 const GAP = 3;
-const CELL = 14;
+const COLS = 19;
+const CELL = Math.floor((SCREEN_W - H_PAD - (COLS - 1) * GAP) / COLS);
 
 type Nav = NativeStackNavigationProp<MainStackParamList>;
 
@@ -33,15 +33,16 @@ const MOOD_LEGEND = [
   { label: 'TERRIBLE', color: COLORS.mood1 },
 ];
 
-function PixelCell({ date, pixel, onPress }: {
+function PixelCell({ date, pixel, onPress, size = CELL }: {
   date: string;
   pixel: DayPixel | undefined;
   onPress: (date: string) => void;
+  size?: number;
 }) {
   const bg = pixel?.color ?? COLORS.surfaceContainerHigh + '80';
   return (
     <TouchableOpacity
-      style={[styles.cell, { backgroundColor: bg }]}
+      style={[styles.cell, { backgroundColor: bg, width: size, height: size }]}
       onPress={() => onPress(date)}
       activeOpacity={0.7}
     />
@@ -174,14 +175,10 @@ export function YearInPixelsScreen() {
           </View>
         ) : (
           // Monthly: grouped by month with label
-          months.map(({ name, days, firstDow }) => (
+          months.map(({ name, days }) => (
             <View key={name} style={styles.monthBlock}>
               <Text style={styles.monthLabel}>{name}</Text>
               <View style={styles.dayGrid}>
-                {/* Empty cells for day-of-week offset */}
-                {Array.from({ length: firstDow }, (_, i) => (
-                  <View key={`empty-${i}`} style={[styles.cell, { backgroundColor: 'transparent' }]} />
-                ))}
                 {days.map(date => (
                   <PixelCell
                     key={date}
@@ -214,18 +211,20 @@ const styles = StyleSheet.create({
   scroll:        { paddingHorizontal: 20, paddingBottom: 60 },
 
   // Title section
-  titleSection:  { paddingTop: 28, marginBottom: 20 },
+  titleSection:  { paddingTop: 28, marginBottom: 20, alignItems: 'center' },
   title:         {
     fontSize: 28,
     fontWeight: '700',
     color: COLORS.primary,
     letterSpacing: -0.5,
     marginBottom: 8,
+    textAlign: 'center',
   },
   subtitle:      {
     fontSize: 14,
     color: COLORS.onSurfaceVariant,
     lineHeight: 20,
+    textAlign: 'center',
   },
 
   // Year picker
@@ -245,7 +244,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  // Toggle
   toggleRow:     {
     flexDirection: 'row',
     gap: 4,
@@ -253,7 +251,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceContainerLow,
     borderRadius: 8,
     padding: 4,
-    alignSelf: 'flex-start',
+    alignSelf: 'center',
     borderWidth: 1,
     borderColor: COLORS.outlineVariant + '20',
   },
@@ -272,7 +270,8 @@ const styles = StyleSheet.create({
   legend:        {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    justifyContent: 'space-between',
+    width: '100%',
     marginBottom: 24,
   },
   legendItem:    { flexDirection: 'row', alignItems: 'center', gap: 5 },
@@ -299,5 +298,5 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: GAP,
   },
-  cell:          { width: CELL, height: CELL, borderRadius: 3 },
+  cell:          { borderRadius: 3 }, // width and height applied via inline style for dynamic sizing
 });

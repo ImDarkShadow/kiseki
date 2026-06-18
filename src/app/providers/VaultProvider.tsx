@@ -10,6 +10,7 @@ import React, {
   createContext, useContext, useEffect, useRef, useState, useCallback,
 } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
+import RNFS from 'react-native-fs';
 import {
   vaultStorage, keychainService, unlockVaultUseCase, createVaultUseCase, dbManager,
 } from '@di/container';
@@ -18,10 +19,13 @@ import { DEFAULT_SESSION_LOCK_MS } from '@shared/constants/CryptoConstants';
 
 // ─── 5-second debounce to avoid locking on brief interruptions (incoming call)
 const BACKGROUND_DEBOUNCE_MS = 5_000;
+const SETTINGS_PATH = `${RNFS.DocumentDirectoryPath}/app_settings.json`;
 
 interface VaultContextValue {
   isUnlocked: boolean;
   vaultExists: boolean | null; // null = checking
+  sessionLockMs: number | null;
+  setSessionLockMs: (ms: number | null) => void;
   unlock: (password: string) => Promise<void>;
   createVault: (input: CreateVaultInput) => Promise<void>;
   lock: () => void;
@@ -32,14 +36,31 @@ const VaultContext = createContext<VaultContextValue | null>(null);
 export function VaultProvider({ children }: { children: React.ReactNode }) {
   const [isUnlocked, setIsUnlocked]   = useState(false);
   const [vaultExists, setVaultExists] = useState<boolean | null>(null);
+  const [sessionLockMsState, setSessionLockMsState] = useState<number | null>(DEFAULT_SESSION_LOCK_MS);
 
   const lockTimerRef      = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bgTimestampRef    = useRef<number | null>(null);
-  const sessionLockMs     = useRef<number | null>(DEFAULT_SESSION_LOCK_MS);
+  const sessionLockMsRef  = useRef<number | null>(DEFAULT_SESSION_LOCK_MS);
 
-  // Check if a vault exists on mount
+  // Load settings and check vault
   useEffect(() => {
     vaultStorage.vaultExists().then(setVaultExists);
+    
+    RNFS.readFile(SETTINGS_PATH, 'utf8')
+      .then(json => {
+        const data = JSON.parse(json);
+        if (data.sessionLockMs !== undefined) {
+          setSessionLockMsState(data.sessionLockMs);
+          sessionLockMsRef.current = data.sessionLockMs;
+        }
+      })
+      .catch(() => { /* file doesn't exist yet, ignore */ });
+  }, []);
+
+  const setSessionLockMs = useCallback((ms: number | null) => {
+    setSessionLockMsState(ms);
+    sessionLockMsRef.current = ms;
+    RNFS.writeFile(SETTINGS_PATH, JSON.stringify({ sessionLockMs: ms }), 'utf8').catch(console.error);
   }, []);
 
   const lock = useCallback(() => {
@@ -51,7 +72,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
   const startLockTimer = useCallback(() => {
     if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
-    const timeout = sessionLockMs.current;
+    const timeout = sessionLockMsRef.current;
     if (timeout === null) return; // Never
     lockTimerRef.current = setTimeout(() => {
       lock();
@@ -65,19 +86,32 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // AppState listener: start timer on background, cancel on foreground
+  // AppState listener: start timer on background, check elapsed time on foreground
   useEffect(() => {
     let debounceRef: ReturnType<typeof setTimeout> | null = null;
 
     const handleAppState = (nextState: AppStateStatus) => {
       if (nextState === 'background' || nextState === 'inactive') {
-        bgTimestampRef.current = Date.now();
+        if (!bgTimestampRef.current) {
+          bgTimestampRef.current = Date.now();
+        }
         debounceRef = setTimeout(() => {
           if (isUnlocked) startLockTimer();
         }, BACKGROUND_DEBOUNCE_MS);
       } else if (nextState === 'active') {
         if (debounceRef) clearTimeout(debounceRef);
         cancelLockTimer();
+
+        if (bgTimestampRef.current && isUnlocked) {
+          const timeInBackground = Date.now() - bgTimestampRef.current;
+          const timeout = sessionLockMsRef.current;
+          
+          if (timeout !== null && timeInBackground >= timeout) {
+            // JS thread was suspended, but enough time passed!
+            lock();
+          }
+        }
+        bgTimestampRef.current = null;
       }
     };
 
@@ -86,7 +120,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       sub.remove();
       if (debounceRef) clearTimeout(debounceRef);
     };
-  }, [isUnlocked, startLockTimer, cancelLockTimer]);
+  }, [isUnlocked, startLockTimer, cancelLockTimer, lock]);
 
   const unlock = useCallback(async (password: string) => {
     await unlockVaultUseCase.execute(password);
@@ -100,7 +134,10 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <VaultContext.Provider value={{ isUnlocked, vaultExists, unlock, createVault, lock }}>
+    <VaultContext.Provider value={{ 
+      isUnlocked, vaultExists, sessionLockMs: sessionLockMsState, setSessionLockMs, 
+      unlock, createVault, lock 
+    }}>
       {children}
     </VaultContext.Provider>
   );

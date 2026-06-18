@@ -83,15 +83,22 @@ export class SqliteJournalRepository implements IJournalRepository {
   async search(query: SearchQuery): Promise<SearchResult[]> {
     if (!query.text.trim()) return [];
 
+    // Sanitize user input for FTS5: split by space, remove quotes, wrap each word in quotes, and append *
+    // This turns "hello world" into '"hello"* AND "world"*' for a robust prefix search.
+    const words = query.text.trim().split(/\s+/).filter(Boolean);
+    const ftsQuery = words.map(w => `"${w.replace(/"/g, '')}"*`).join(' AND ');
+
     const conditions: string[] = ['e.deletedAt IS NULL'];
-    const params: (string | number)[] = [query.text.trim()];
+    const params: (string | number)[] = [ftsQuery];
 
     if (query.dateFrom) { conditions.push(`e.date >= ?`); params.push(query.dateFrom); }
     if (query.dateTo)   { conditions.push(`e.date <= ?`); params.push(query.dateTo); }
 
     const where = conditions.join(' AND ');
-    params.push(query.limit);
+    
+    // Push cursor BEFORE limit, as the SQL statement expects `e.date < ?` before `LIMIT ?`
     if (query.cursor) params.push(query.cursor);
+    params.push(query.limit);
 
     const sql = `
       SELECT

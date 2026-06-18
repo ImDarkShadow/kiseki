@@ -111,7 +111,11 @@ export function HomeScreen() {
       let cursor = new Date(today + 'T00:00:00');
       const repo = getDailySummaryRepo();
       for (let i = 0; i < 365; i++) {
-        const dateStr = cursor.toISOString().slice(0, 10);
+        const y = cursor.getFullYear();
+        const m = String(cursor.getMonth() + 1).padStart(2, '0');
+        const d = String(cursor.getDate()).padStart(2, '0');
+        const dateStr = `${y}-${m}-${d}`;
+
         const s = await repo.findByDate(dateStr);
         if (s && s.entryCount > 0) {
           streak++;
