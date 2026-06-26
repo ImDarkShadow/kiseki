@@ -76,4 +76,12 @@ export class SqliteDailySummaryRepository implements IDailySummaryRepository {
     }
     return map;
   }
+
+  async countTotalDays(): Promise<number> {
+    const res = await this.db.execute(
+      `SELECT COUNT(*) as count FROM daily_summary WHERE entryCount > 0`
+    );
+    const row = res.rows?.[0] as any;
+    return row?.count ?? 0;
+  }
 }

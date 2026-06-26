@@ -1,0 +1,19 @@
+--- src/domain/repositories/IDailySummaryRepository.ts
++++ src/domain/repositories/IDailySummaryRepository.ts
+@@ -6,4 +6,5 @@
+   refresh(date: ISODate): Promise<void>;
+   bulkRefresh(dates: ISODate[]): Promise<void>;
+   getYearPixelMap(year: string): Promise<YearPixelMap>;
++  countTotalDays(): Promise<number>;
+ }
+--- src/infrastructure/database/repositories/SqliteDailySummaryRepository.ts
++++ src/infrastructure/database/repositories/SqliteDailySummaryRepository.ts
+@@ -75,4 +75,10 @@
+     return map;
+   }
++
++  async countTotalDays(): Promise<number> {
++    const res = await this.db.executeAsync('SELECT COUNT(*) as count FROM daily_summary WHERE entryCount > 0');
++    return res.rows?.item(0)?.count || 0;
++  }
+ }

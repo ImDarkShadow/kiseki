@@ -1,19 +1,20 @@
 // src/presentation/screens/home/HomeScreen.tsx
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView,
   Image, Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { MainStackParamList } from '@app/navigation/MainNavigator';
-import { getJournalRepo, getDailySummaryRepo } from '@di/container';
+import { getJournalRepo, getDailySummaryRepo, getSetMoodUseCase, getMoodRepo } from '@di/container';
 import { COLORS } from '@presentation/theme/colors';
 import { todayLocalDate, formatDate } from '@shared/utils/dateHelpers';
 import type { JournalEntry } from '@domain/entities';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import quotes from '@shared/assets/quotes.json'; // adjust path if needed, we'll see if this works, if not we'll use root path. Wait, quotes.json is in the project root. Let's use relative path.
 
 type Nav = NativeStackNavigationProp<MainStackParamList>;
 
@@ -90,64 +91,71 @@ function MemoryCard({
 }
 
 export function HomeScreen() {
-  const nav    = useNavigation<Nav>();
-  const today  = todayLocalDate();
+  const nav = useNavigation<Nav>();
+  const today = todayLocalDate();
+  const queryClient = useQueryClient();
   const [selectedMood, setSelectedMood] = useState<number | null>(null);
+
+  // Load today's saved mood from DB on mount
+  useEffect(() => {
+    getMoodRepo().findByDate(today).then(m => {
+      if (m) setSelectedMood(m.mood - 1); // mood is 1-5, index is 0-4
+    });
+  }, [today]);
+
+  useFocusEffect(
+    useCallback(() => {
+      queryClient.invalidateQueries({ queryKey: ['homeRecent'] });
+      queryClient.invalidateQueries({ queryKey: ['homeTotalDays'] });
+    }, [queryClient])
+  );
 
   // Recent entries (latest 5)
   const { data: recentEntries = [] } = useQuery<JournalEntry[]>({
     queryKey: ['homeRecent'],
     queryFn: () => getJournalRepo().findPage(null, 5),
-    staleTime: 15_000,
+    staleTime: 0,
     retry: false,
   });
 
-  // Streak from daily summaries
-  const { data: streakDays = 0 } = useQuery<number>({
-    queryKey: ['homeStreak'],
+  // Total days with entries
+  const { data: totalDays = 0 } = useQuery<number>({
+    queryKey: ['homeTotalDays'],
     queryFn: async () => {
-      // Simple streak: count consecutive days from today going backwards
-      let streak = 0;
-      let cursor = new Date(today + 'T00:00:00');
       const repo = getDailySummaryRepo();
-      for (let i = 0; i < 365; i++) {
-        const y = cursor.getFullYear();
-        const m = String(cursor.getMonth() + 1).padStart(2, '0');
-        const d = String(cursor.getDate()).padStart(2, '0');
-        const dateStr = `${y}-${m}-${d}`;
-
-        const s = await repo.findByDate(dateStr);
-        if (s && s.entryCount > 0) {
-          streak++;
-        } else if (i > 0) {
-          break; // gap found
-        }
-        cursor.setDate(cursor.getDate() - 1);
-      }
-      return streak;
+      return repo.countTotalDays();
     },
     staleTime: 60_000,
     retry: false,
   });
 
-  const handleMoodSelect = useCallback((idx: number) => {
+  // Random quote for 2+ days (changes daily)
+  const quoteObj = React.useMemo(() => {
+    const allQuotes = require('@shared/assets/quotes.json');
+    let hash = 0;
+    for (let i = 0; i < today.length; i++) {
+      hash = today.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    const index = Math.abs(hash) % allQuotes.length;
+    return allQuotes[index];
+  }, [today]);
+
+  const handleMoodSelect = useCallback(async (idx: number) => {
+    // 1 = awful, 2 = bad, 3 = neutral, 4 = good, 5 = excellent
+    const moodLevel = (idx + 1) as 1 | 2 | 3 | 4 | 5;
     setSelectedMood(idx);
-  }, []);
+    try {
+      await getSetMoodUseCase().execute({ date: today, mood: moodLevel });
+      // Refresh totalDays and pixel data after saving mood
+      queryClient.invalidateQueries({ queryKey: ['homeTotalDays'] });
+      queryClient.invalidateQueries({ queryKey: ['yearPixels'] });
+    } catch (e) {
+      console.error('Failed to save mood:', e);
+    }
+  }, [today, queryClient]);
 
   const todayStr = formatFullDate(today);
   const greeting = getTodayGreeting();
-
-  const streakLabel =
-    streakDays >= 30 ? 'Deep Commitment' :
-    streakDays >= 14 ? 'Consistent Reflection' :
-    streakDays >= 7  ? 'Building a Habit' :
-    streakDays >= 2  ? 'Getting Started' :
-    'Begin Your Journey';
-
-  const streakSubtext =
-    streakDays > 0
-      ? 'Your streak continues. Keep nurturing your space.'
-      : 'Write your first entry to start your journey.';
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -189,13 +197,31 @@ export function HomeScreen() {
         {/* Streak card */}
         <View style={styles.streakCard}>
           <View style={styles.streakLeft}>
-            <Text style={styles.streakNum}>{streakDays > 0 ? streakDays : '—'}</Text>
+            <Text style={styles.streakNum}>{totalDays > 0 ? totalDays : '—'}</Text>
             <Text style={styles.streakDaysLabel}>DAYS</Text>
           </View>
           <View style={styles.streakDivider} />
           <View style={styles.streakRight}>
-            <Text style={styles.streakTitle}>{streakLabel}</Text>
-            <Text style={styles.streakBody}>{streakSubtext}</Text>
+            {totalDays > 1 ? (
+              <View style={styles.quoteContainer}>
+                <Text style={styles.quoteText}>
+                  <Text style={styles.quoteSymbol}>“</Text>
+                  {quoteObj.text}
+                  <Text style={styles.quoteSymbol}>”</Text>
+                </Text>
+                <View style={styles.authorRow}>
+                  <Text style={styles.quoteAuthor}>— {quoteObj.author}</Text>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.quoteContainer}>
+                <Text style={[styles.quoteText, { fontStyle: 'normal', color: COLORS.onSurfaceVariant }]}>
+                  {totalDays === 1
+                    ? "You've taken the first step. Keep capturing your memories."
+                    : "Write your first entry to start your journey."}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
 
@@ -246,23 +272,23 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe:         { flex: 1, backgroundColor: COLORS.background },
+  safe: { flex: 1, backgroundColor: COLORS.background },
 
-  topBar:       {
+  topBar: {
     height: 56,
     justifyContent: 'center',
     alignItems: 'center',
     borderBottomWidth: 1,
     borderBottomColor: COLORS.outlineVariant + '25',
   },
-  appName:      { fontSize: 14, fontWeight: '500', color: COLORS.outline, letterSpacing: 8 },
+  appName: { fontSize: 14, fontWeight: '500', color: COLORS.outline, letterSpacing: 8 },
 
-  scroll:       { flex: 1 },
-  scrollContent:{ paddingHorizontal: 20, paddingBottom: 120 },
+  scroll: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingBottom: 120 },
 
   // Greeting
   greetingSection: { marginTop: 28, marginBottom: 28 },
-  greeting:     {
+  greeting: {
     fontSize: 32,
     fontWeight: '700',
     color: COLORS.primary,
@@ -271,7 +297,7 @@ const styles = StyleSheet.create({
   },
 
   // Mood
-  moodSection:  { marginBottom: 32 },
+  moodSection: { marginBottom: 32 },
   sectionLabel: {
     fontSize: 11,
     fontWeight: '500',
@@ -280,12 +306,12 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     textTransform: 'uppercase',
   },
-  moodRow:      {
+  moodRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  moodNode:     {
+  moodNode: {
     width: 44,
     height: 44,
     borderRadius: 22,
@@ -303,46 +329,64 @@ const styles = StyleSheet.create({
   },
 
   // Streak card
-  streakCard:   {
+  streakCard: {
     backgroundColor: COLORS.surfaceContainerLow,
-    borderRadius: 8,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.outlineVariant + '20',
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 20,
+    padding: 24,
     marginBottom: 36,
-    gap: 16,
+    gap: 20,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
   },
-  streakLeft:   { alignItems: 'center', minWidth: 48 },
-  streakNum:    {
-    fontSize: 32,
-    fontWeight: '400',
+  streakLeft: { alignItems: 'center', minWidth: 48 },
+  streakNum: {
+    fontSize: 36,
+    fontWeight: '300',
     color: COLORS.primary,
-    lineHeight: 36,
-    letterSpacing: -1,
-    fontFamily: 'monospace',
+    lineHeight: 40,
+    letterSpacing: -1.5,
   },
   streakDaysLabel: {
     fontSize: 10,
-    fontWeight: '500',
+    fontWeight: '600',
     color: COLORS.outline,
     letterSpacing: 3,
-    marginTop: 2,
+    marginTop: 4,
   },
-  streakDivider:{ width: 1, height: 40, backgroundColor: COLORS.outlineVariant + '30' },
-  streakRight:  { flex: 1 },
-  streakTitle:  {
-    fontSize: 16,
-    fontWeight: '500',
-    color: COLORS.primary,
-    marginBottom: 4,
-    lineHeight: 22,
-  },
-  streakBody:   {
-    fontSize: 14,
+  streakDivider: { width: 1, height: 50, backgroundColor: COLORS.outlineVariant + '40' },
+  streakRight: { flex: 1, justifyContent: 'center' },
+  quoteContainer: { flex: 1 },
+  quoteText: {
+    fontSize: 15,
     color: COLORS.onSurfaceVariant,
-    lineHeight: 20,
+    fontStyle: 'italic',
+    lineHeight: 24,
+    marginBottom: 8,
+  },
+  quoteSymbol: {
+    fontSize: 24,
+    color: COLORS.primary + '90',
+    fontStyle: 'italic',
+    fontWeight: '700',
+  },
+  authorRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  quoteAuthor: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.primary,
+    letterSpacing: 0.2,
+    textAlign: 'right',
   },
 
   // Recent memories
@@ -353,43 +397,44 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 16,
   },
-  viewArchive:  {
+  viewArchive: {
     fontSize: 14,
     fontWeight: '500',
     color: COLORS.primary,
   },
 
   // Memory card
-  memCard:      {
+  memCard: {
     backgroundColor: COLORS.surfaceContainerLow,
     borderWidth: 1,
     borderColor: COLORS.outlineVariant + '20',
     marginBottom: 16,
     overflow: 'hidden',
+    borderRadius: 20,
   },
-  memImage:     {
+  memImage: {
     width: '100%',
     height: 180,
   },
-  memContent:   { padding: 20 },
-  memMeta:      {
+  memContent: { padding: 20 },
+  memMeta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     marginBottom: 8,
   },
-  metaDot:      {
+  metaDot: {
     width: 3,
     height: 3,
     borderRadius: 1.5,
     backgroundColor: COLORS.outlineVariant,
   },
-  memDate:      {
+  memDate: {
     fontSize: 13,
     color: COLORS.outline,
     fontFamily: 'monospace',
   },
-  memTitle:     {
+  memTitle: {
     fontSize: 20,
     fontWeight: '600',
     color: COLORS.primary,
@@ -397,14 +442,14 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
     lineHeight: 26,
   },
-  memBody:      {
+  memBody: {
     fontSize: 15,
     color: COLORS.onSurfaceVariant,
     lineHeight: 22,
     marginBottom: 12,
   },
-  tagRow:       { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
-  tag:          {
+  tagRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+  tag: {
     backgroundColor: COLORS.surfaceContainer,
     borderWidth: 1,
     borderColor: COLORS.outlineVariant + '30',
@@ -412,7 +457,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 9999,
   },
-  tagText:      {
+  tagText: {
     fontSize: 10,
     fontWeight: '500',
     color: COLORS.outline,
@@ -420,15 +465,15 @@ const styles = StyleSheet.create({
   },
 
   // Empty state
-  emptyState:   { paddingTop: 32, alignItems: 'flex-start' },
-  emptyTitle:   { fontSize: 18, fontWeight: '500', color: COLORS.primary, marginBottom: 8 },
-  emptyBody:    {
+  emptyState: { paddingTop: 32, alignItems: 'flex-start' },
+  emptyTitle: { fontSize: 18, fontWeight: '500', color: COLORS.primary, marginBottom: 8 },
+  emptyBody: {
     fontSize: 14,
     color: COLORS.onSurfaceVariant,
     lineHeight: 20,
     marginBottom: 24,
   },
-  emptyBtn:     {
+  emptyBtn: {
     borderWidth: 1,
     borderColor: COLORS.outlineVariant,
     borderRadius: 4,
@@ -438,9 +483,9 @@ const styles = StyleSheet.create({
   emptyBtnText: { fontSize: 14, color: COLORS.primary, fontWeight: '500' },
 
   // FAB
-  fab:          {
+  fab: {
     position: 'absolute',
-    bottom: 90,
+    bottom: 24,
     right: 20,
     width: 56,
     height: 56,

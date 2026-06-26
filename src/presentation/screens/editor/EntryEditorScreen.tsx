@@ -95,6 +95,7 @@ export function EntryEditorScreen() {
       qc.invalidateQueries({ queryKey: ['storyline'] });
       qc.invalidateQueries({ queryKey: ['yearPixels'] });
       qc.invalidateQueries({ queryKey: ['homeRecent'] });
+      qc.invalidateQueries({ queryKey: ['homeTotalDays'] });
       nav.goBack();
     } catch (e) {
       Alert.alert('Error saving', String(e));
@@ -113,6 +114,7 @@ export function EntryEditorScreen() {
         qc.invalidateQueries({ queryKey: ['storyline'] });
         qc.invalidateQueries({ queryKey: ['yearPixels'] });
         qc.invalidateQueries({ queryKey: ['homeRecent'] });
+        qc.invalidateQueries({ queryKey: ['homeTotalDays'] });
         nav.goBack();
       }},
     ]);
@@ -134,13 +136,13 @@ export function EntryEditorScreen() {
       >
         {/* Toolbar */}
         <View style={styles.toolbar}>
-          <TouchableOpacity onPress={() => nav.goBack()} style={styles.toolBtn}>
+          <TouchableOpacity onPress={() => nav.goBack()} style={styles.cancelBtn}>
             <Text style={styles.cancelText}>Cancel</Text>
           </TouchableOpacity>
           <Text style={styles.toolTitle}>{entryId ? 'Edit Memory' : 'New Memory'}</Text>
-          <TouchableOpacity onPress={handleSave} disabled={saving} style={styles.toolBtn}>
+          <TouchableOpacity onPress={handleSave} disabled={saving} style={[styles.saveBtn, saving && styles.saveBtnDisabled]}>
             {saving
-              ? <ActivityIndicator size="small" color={COLORS.primary} />
+              ? <ActivityIndicator size="small" color={COLORS.onPrimary} />
               : <Text style={styles.saveText}>Save</Text>}
           </TouchableOpacity>
         </View>
@@ -155,7 +157,7 @@ export function EntryEditorScreen() {
           {/* Mood label */}
           <Text style={styles.moodLabel}>MOOD FOR TODAY</Text>
 
-          {/* Mood picker — colored circles */}
+          {/* Mood picker — full width, space between */}
           <View style={styles.moodRow}>
             {MOODS.map(m => (
               <TouchableOpacity
@@ -231,30 +233,52 @@ const styles = StyleSheet.create({
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.background },
   kav:              { flex: 1 },
 
-  // Toolbar: Cancel | New Memory | Save
+  // Toolbar
   toolbar:          {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.outlineVariant + '20',
   },
-  toolBtn:          { minWidth: 60 },
-  cancelText:       { fontSize: 16, color: COLORS.onSurfaceVariant },
+  cancelBtn:        {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '60',
+    backgroundColor: COLORS.surfaceContainerLow,
+    minWidth: 72,
+    alignItems: 'center',
+  },
+  cancelText:       {
+    fontSize: 14,
+    fontWeight: '500',
+    color: COLORS.onSurfaceVariant,
+  },
+  saveBtn:          {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 6,
+    backgroundColor: COLORS.primary,
+    minWidth: 72,
+    alignItems: 'center',
+  },
+  saveBtnDisabled:  { opacity: 0.6 },
+  saveText:         {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.onPrimary,
+  },
   toolTitle:        {
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.primary,
     textAlign: 'center',
     flex: 1,
-  },
-  saveText:         {
-    fontSize: 16,
-    fontWeight: '600',
-    color: COLORS.primary,
-    textAlign: 'right',
+    marginHorizontal: 8,
   },
 
   scroll:           { flex: 1 },
@@ -283,13 +307,13 @@ const styles = StyleSheet.create({
   moodRow:          {
     flexDirection: 'row',
     paddingHorizontal: 20,
-    gap: 12,
+    justifyContent: 'space-between',
     marginBottom: 20,
   },
   moodCircle:       {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1.5,
     borderColor: 'transparent',
   },

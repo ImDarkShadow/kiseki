@@ -316,7 +316,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceContainerLow,
     borderWidth: 1,
     borderColor: COLORS.outlineVariant + '20',
-    borderRadius: 8,
+    borderRadius: 20,
     overflow: 'hidden',
   },
   cardTextContent: {
@@ -385,8 +385,8 @@ const styles = StyleSheet.create({
   // FAB
   fab:         {
     position: 'absolute',
-    bottom: 40,
-    right: 24,
+    bottom: 24,
+    right: 20,
     width: 56,
     height: 56,
     borderRadius: 28,
@@ -395,8 +395,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     shadowColor: '#000',
     shadowOpacity: 0.4,
-    shadowRadius: 8,
+    shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
+    elevation: 10,
   },
 });

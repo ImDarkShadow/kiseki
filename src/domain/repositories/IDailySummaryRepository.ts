@@ -7,4 +7,5 @@ export interface IDailySummaryRepository {
   refresh(date: ISODate): Promise<void>;
   bulkRefresh(dates: ISODate[]): Promise<void>;
   getYearPixelMap(year: string): Promise<YearPixelMap>;
+  countTotalDays(): Promise<number>;
 }

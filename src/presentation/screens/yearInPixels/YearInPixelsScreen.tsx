@@ -1,8 +1,8 @@
 // src/presentation/screens/yearInPixels/YearInPixelsScreen.tsx
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState, memo, useTransition, useEffect } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity,
-  ScrollView, Dimensions,
+  ScrollView, Dimensions, Pressable, InteractionManager,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -33,29 +33,41 @@ const MOOD_LEGEND = [
   { label: 'TERRIBLE', color: COLORS.mood1 },
 ];
 
-function PixelCell({ date, pixel, onPress, size = CELL }: {
+// Memoized cell — only re-renders if date/color/size change
+const PixelCell = memo(function PixelCell({ date, color, onPress, size = CELL }: {
   date: string;
-  pixel: DayPixel | undefined;
+  color: string;
   onPress: (date: string) => void;
   size?: number;
 }) {
-  const bg = pixel?.color ?? COLORS.surfaceContainerHigh + '80';
   return (
-    <TouchableOpacity
-      style={[styles.cell, { backgroundColor: bg, width: size, height: size }]}
+    <Pressable
+      style={[styles.cell, { backgroundColor: color, width: size, height: size }]}
       onPress={() => onPress(date)}
-      activeOpacity={0.7}
+      android_ripple={{ color: 'rgba(255,255,255,0.15)', borderless: false }}
     />
   );
-}
+});
 
 type ViewMode = 'monthly' | 'continuous';
+
+const EMPTY_PIXEL_COLOR = COLORS.surfaceContainerHigh + '80';
 
 export function YearInPixelsScreen() {
   const nav = useNavigation<Nav>();
   const currentYear = String(new Date().getFullYear());
   const [selectedYear, setSelectedYear] = useState(currentYear);
   const [viewMode, setViewMode] = useState<ViewMode>('monthly');
+  const [, startTransition] = useTransition();
+  // Lazily mount the alternate view after the screen is interactive
+  const [bothMounted, setBothMounted] = useState(false);
+
+  useEffect(() => {
+    const task = InteractionManager.runAfterInteractions(() => {
+      setBothMounted(true);
+    });
+    return () => task.cancel();
+  }, []);
 
   const { data: pixelMap = new Map<string, DayPixel>() } = useQuery({
     queryKey: ['yearPixels', selectedYear],
@@ -67,35 +79,41 @@ export function YearInPixelsScreen() {
     nav.navigate('DayView', { date });
   }, [nav]);
 
-  // Build months data for monthly view
+  // Wrap mode switch in transition so the toggle responds instantly
+  const handleSetViewMode = useCallback((mode: ViewMode) => {
+    startTransition(() => setViewMode(mode));
+  }, []);
+
+  // Build months data — pre-resolve colors so PixelCell memo works on primitives
   const months = useMemo(() => {
     return Array.from({ length: 12 }, (_, mi) => {
       const monthNum = mi + 1;
       const daysInMonth = new Date(Number(selectedYear), monthNum, 0).getDate();
-      const firstDow = new Date(Number(selectedYear), mi, 1).getDay();
       const days = Array.from({ length: daysInMonth }, (_, di) => {
         const dd = String(di + 1).padStart(2, '0');
         const mm = String(monthNum).padStart(2, '0');
-        return `${selectedYear}-${mm}-${dd}`;
+        const date = `${selectedYear}-${mm}-${dd}`;
+        return { date, color: pixelMap.get(date)?.color ?? EMPTY_PIXEL_COLOR };
       });
-      return { name: MONTHS[mi], days, firstDow };
+      return { name: MONTHS[mi], days };
     });
-  }, [selectedYear]);
+  }, [selectedYear, pixelMap]);
 
-  // All days flat for continuous view
+  // All days flat for continuous view — pre-resolve colors
   const allDays = useMemo(() => {
-    const days: string[] = [];
+    const days: { date: string; color: string }[] = [];
     for (let mi = 0; mi < 12; mi++) {
       const monthNum = mi + 1;
       const daysInMonth = new Date(Number(selectedYear), monthNum, 0).getDate();
       for (let di = 1; di <= daysInMonth; di++) {
         const dd = String(di).padStart(2, '0');
         const mm = String(monthNum).padStart(2, '0');
-        days.push(`${selectedYear}-${mm}-${dd}`);
+        const date = `${selectedYear}-${mm}-${dd}`;
+        days.push({ date, color: pixelMap.get(date)?.color ?? EMPTY_PIXEL_COLOR });
       }
     }
     return days;
-  }, [selectedYear]);
+  }, [selectedYear, pixelMap]);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -134,7 +152,7 @@ export function YearInPixelsScreen() {
         <View style={styles.toggleRow}>
           <TouchableOpacity
             style={[styles.toggleBtn, viewMode === 'monthly' && styles.toggleBtnActive]}
-            onPress={() => setViewMode('monthly')}
+            onPress={() => handleSetViewMode('monthly')}
           >
             <Text style={[styles.toggleText, viewMode === 'monthly' && styles.toggleTextActive]}>
               Monthly
@@ -142,7 +160,7 @@ export function YearInPixelsScreen() {
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.toggleBtn, viewMode === 'continuous' && styles.toggleBtnActive]}
-            onPress={() => setViewMode('continuous')}
+            onPress={() => handleSetViewMode('continuous')}
           >
             <Text style={[styles.toggleText, viewMode === 'continuous' && styles.toggleTextActive]}>
               Continuous
@@ -160,36 +178,42 @@ export function YearInPixelsScreen() {
           ))}
         </View>
 
-        {/* Pixel grid */}
-        {viewMode === 'continuous' ? (
-          // Continuous: flat grid, all 365 days, no month separators
-          <View style={styles.dayGrid}>
-            {allDays.map(date => (
-              <PixelCell
-                key={date}
-                date={date}
-                pixel={pixelMap.get(date)}
-                onPress={handleDayPress}
-              />
-            ))}
-          </View>
-        ) : (
-          // Monthly: grouped by month with label
-          months.map(({ name, days }) => (
+        {/* Pixel grid
+            Strategy: render active view immediately for fast first load.
+            After interactions settle, mount the alternate view silently.
+            Once both are mounted, toggling is instant (display:none swap). */}
+
+        {/* Monthly view — always rendered first since it's the default */}
+        <View style={viewMode !== 'monthly' && styles.hidden}>
+          {months.map(({ name, days }) => (
             <View key={name} style={styles.monthBlock}>
               <Text style={styles.monthLabel}>{name}</Text>
               <View style={styles.dayGrid}>
-                {days.map(date => (
+                {days.map(({ date, color }) => (
                   <PixelCell
                     key={date}
                     date={date}
-                    pixel={pixelMap.get(date)}
+                    color={color}
                     onPress={handleDayPress}
                   />
                 ))}
               </View>
             </View>
-          ))
+          ))}
+        </View>
+
+        {/* Continuous view — lazily mounted after first render */}
+        {bothMounted && (
+          <View style={[styles.dayGrid, viewMode !== 'continuous' && styles.hidden]}>
+            {allDays.map(({ date, color }) => (
+              <PixelCell
+                key={date}
+                date={date}
+                color={color}
+                onPress={handleDayPress}
+              />
+            ))}
+          </View>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -299,4 +323,5 @@ const styles = StyleSheet.create({
     gap: GAP,
   },
   cell:          { borderRadius: 3 }, // width and height applied via inline style for dynamic sizing
+  hidden:        { display: 'none' },
 });

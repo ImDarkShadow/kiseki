@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVault } from '@app/providers/VaultProvider';
 import { COLORS } from '@presentation/theme/colors';
 import { WrongPasswordError } from '@domain/usecases/vault/UnlockVaultUseCase';
+import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 
 export function UnlockVaultScreen() {
   const { unlock } = useVault();
@@ -96,7 +97,10 @@ export function UnlockVaultScreen() {
 
           {/* Footer */}
           <View style={styles.footer}>
-            <Text style={styles.footerBadge}>🔒  ENCRYPTED & PRIVATE</Text>
+            <View style={styles.footerBadgeRow}>
+              <MaterialIcons name="lock" size={11} color={COLORS.outline + '99'} />
+              <Text style={styles.footerBadge}>ENCRYPTED & PRIVATE</Text>
+            </View>
             <Text style={styles.footerSub}>
               {'Access requires biometric verification\nor secondary key injection.'}
             </Text>
@@ -143,6 +147,7 @@ const styles = StyleSheet.create({
   unlockBtnText:   { color: COLORS.onPrimary, fontSize: 14, fontWeight: '500', letterSpacing: 1 },
   error:           { color: COLORS.error, fontSize: 13, textAlign: 'center', marginTop: 4 },
   footer:          { alignItems: 'center', gap: 10 },
+  footerBadgeRow:  { flexDirection: 'row', alignItems: 'center', gap: 5 },
   footerBadge:     { fontSize: 11, color: COLORS.outline + '99', letterSpacing: 2, fontWeight: '500' },
   footerSub:       { fontSize: 13, color: COLORS.outline + '60', textAlign: 'center', lineHeight: 20 },
 });
