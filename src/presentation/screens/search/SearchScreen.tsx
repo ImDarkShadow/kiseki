@@ -14,6 +14,7 @@ import { formatDate } from '@shared/utils/dateHelpers';
 import { useQuery } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import RNFS from 'react-native-fs';
+import { DecryptedImage } from '@shared/components/DecryptedImage';
 
 type Nav = NativeStackNavigationProp<MainStackParamList>;
 
@@ -80,14 +81,25 @@ export function SearchScreen() {
       onPress={() => handleResultPress(item.entry.date)}
       activeOpacity={0.8}
     >
-      <View style={styles.cardMeta}>
-        <MaterialIcons name="history" size={14} color={COLORS.outline} style={{ marginRight: 6 }} />
-        <Text style={styles.cardDate}>{formatDate(item.entry.date)}</Text>
+      <View style={{ flex: 1 }}>
+        <View style={styles.cardMeta}>
+          <MaterialIcons name="history" size={14} color={COLORS.outline} style={{ marginRight: 6 }} />
+          <Text style={styles.cardDate}>{formatDate(item.entry.date)}</Text>
+        </View>
+        {item.entry.title && <Text style={styles.cardTitle}>{item.entry.title}</Text>}
+        <Text style={styles.cardSnippet}>
+          {item.snippet.replace(/<[^>]+>/g, '')}
+        </Text>
       </View>
-      {item.entry.title && <Text style={styles.cardTitle}>{item.entry.title}</Text>}
-      <Text style={styles.cardSnippet}>
-        {item.snippet.replace(/<[^>]+>/g, '')}
-      </Text>
+      {item.entry.media && item.entry.media.length > 0 && (
+        <View style={styles.cardImageWrap}>
+          <DecryptedImage 
+            fileName={item.entry.media[0].fileName} 
+            mimeType={item.entry.media[0].mimeType} 
+            style={styles.cardImage} 
+          />
+        </View>
+      )}
     </TouchableOpacity>
   ), [handleResultPress]);
 
@@ -271,17 +283,27 @@ const styles = StyleSheet.create({
   // Results
   list:         { paddingHorizontal: 20, paddingBottom: 40 },
   card:         {
+    flexDirection: 'row',
     backgroundColor: COLORS.surfaceContainerLow,
     borderRadius: 4,
     borderWidth: 1,
     borderColor: COLORS.outlineVariant + '20',
     padding: 16,
     marginBottom: 10,
+    alignItems: 'center',
   },
   cardMeta:     { flexDirection: 'row', alignItems: 'center', marginBottom: 6 },
   cardDate:     { fontSize: 12, color: COLORS.outline, fontFamily: 'monospace' },
   cardTitle:    { fontSize: 16, fontWeight: '600', color: COLORS.primary, marginBottom: 4 },
   cardSnippet:  { fontSize: 14, color: COLORS.onSurfaceVariant, lineHeight: 20 },
+  cardImageWrap:{
+    width: 60,
+    height: 60,
+    borderRadius: 4,
+    overflow: 'hidden',
+    marginLeft: 12,
+  },
+  cardImage:    { width: '100%', height: '100%', resizeMode: 'cover' },
   empty:        { alignItems: 'center', paddingTop: 40 },
   emptyText:    { fontSize: 15, color: COLORS.onSurfaceVariant },
 });

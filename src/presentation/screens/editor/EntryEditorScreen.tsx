@@ -2,7 +2,7 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import {
   View, Text, TextInput, StyleSheet, TouchableOpacity,
-  KeyboardAvoidingView, Platform, ScrollView, Alert, ActivityIndicator,
+  KeyboardAvoidingView, Platform, ScrollView, Alert, ActivityIndicator, Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -10,13 +10,19 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { MainStackParamList } from '@app/navigation/MainNavigator';
 import {
   getJournalRepo, getCreateEntryUseCase, getUpdateEntryUseCase, getDeleteEntryUseCase, getMoodRepo, getSetMoodUseCase,
+  getAddMediaUseCase, getDeleteMediaUseCase, vaultStorage, cryptoService, keychainService
 } from '@di/container';
 import { COLORS } from '@presentation/theme/colors';
 import { formatDate, countWords } from '@shared/utils/dateHelpers';
-import type { MoodLevel } from '@domain/entities';
+import type { MoodLevel, MediaAttachment } from '@domain/entities';
 import { MOOD_PALETTE } from '@domain/entities';
 import { useQueryClient } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import { launchImageLibrary, type Asset } from 'react-native-image-picker';
+import RNFS from 'react-native-fs';
+import { Buffer } from 'buffer';
+import { v4 as uuidv4 } from 'uuid';
+import { DecryptedImage } from '@shared/components/DecryptedImage';
 
 type Route = RouteProp<MainStackParamList, 'EntryEditor'>;
 type Nav   = NativeStackNavigationProp<MainStackParamList>;
@@ -65,13 +71,19 @@ export function EntryEditorScreen() {
   const [mood, setMood]         = useState<MoodLevel | null>(null);
   const [saving, setSaving]     = useState(false);
   const [loading, setLoading]   = useState(!!entryId);
+  const [attachedMedia, setAttachedMedia] = useState<MediaAttachment[]>([]);
+  const [pendingAssets, setPendingAssets] = useState<Asset[]>([]);
   const wc = countWords(body);
 
   // Load existing entry if editing
   useEffect(() => {
     if (!entryId) { setLoading(false); return; }
     getJournalRepo().findById(entryId).then(e => {
-      if (e) { setTitle(e.title ?? ''); setBody(e.body); }
+      if (e) { 
+        setTitle(e.title ?? ''); 
+        setBody(e.body); 
+        setAttachedMedia(e.media || []);
+      }
       setLoading(false);
     });
     getMoodRepo().findByDate(date).then(m => {
@@ -79,18 +91,55 @@ export function EntryEditorScreen() {
     });
   }, [entryId, date]);
 
+  const handleSelectImage = useCallback(() => {
+    launchImageLibrary({ mediaType: 'mixed', selectionLimit: 0 }, (res) => {
+      if (res.didCancel || !res.assets) return;
+      setPendingAssets(prev => [...prev, ...res.assets!]);
+    });
+  }, []);
+
   const handleSave = useCallback(async () => {
-    if (!body.trim()) { Alert.alert('Empty entry', 'Write something before saving.'); return; }
+    if (!body.trim() && pendingAssets.length === 0) { 
+      Alert.alert('Empty entry', 'Write something or attach media before saving.'); 
+      return; 
+    }
     setSaving(true);
     try {
+      let activeEntryId = entryId;
       if (entryId) {
         await getUpdateEntryUseCase().execute({ id: entryId, title: title || null, body });
       } else {
-        await getCreateEntryUseCase().execute({ date, title, body });
+        const newEntry = await getCreateEntryUseCase().execute({ date, title, body });
+        activeEntryId = newEntry.id;
       }
       if (mood) {
         await getSetMoodUseCase().execute({ date, mood });
       }
+
+      // Process pending media
+      if (activeEntryId && pendingAssets.length > 0) {
+        for (const asset of pendingAssets) {
+          if (!asset.uri) continue;
+          const base64 = await RNFS.readFile(asset.uri, 'base64');
+          const plaintext = Buffer.from(base64, 'base64');
+          const encryptedBlob = await cryptoService.encryptMedia(plaintext, keychainService.mediaKey);
+          
+          const encFileName = uuidv4() + '.enc';
+          await vaultStorage.writeEncryptedMediaFile(encFileName, encryptedBlob);
+          
+          await getAddMediaUseCase().execute({
+            entryId: activeEntryId,
+            mediaType: asset.type?.startsWith('video/') ? 'video' : 'photo',
+            mimeType: asset.type || 'application/octet-stream',
+            fileName: encFileName,
+            fileSizeBytes: encryptedBlob.length,
+            originalSizeBytes: asset.fileSize || plaintext.length,
+            width: asset.width,
+            height: asset.height,
+          });
+        }
+      }
+
       qc.invalidateQueries({ queryKey: ['dayEntries', date] });
       qc.invalidateQueries({ queryKey: ['storyline'] });
       qc.invalidateQueries({ queryKey: ['yearPixels'] });
@@ -102,7 +151,7 @@ export function EntryEditorScreen() {
     } finally {
       setSaving(false);
     }
-  }, [entryId, title, body, mood, date, nav, qc]);
+  }, [entryId, title, body, mood, date, nav, qc, pendingAssets]);
 
   const handleDelete = useCallback(() => {
     if (!entryId) return;
@@ -185,7 +234,7 @@ export function EntryEditorScreen() {
             <TouchableOpacity style={styles.formatBtn}>
               <MaterialIcons name="format-list-bulleted" size={18} color={COLORS.outline} />
             </TouchableOpacity>
-            <TouchableOpacity style={styles.formatBtn}>
+            <TouchableOpacity style={styles.formatBtn} onPress={handleSelectImage}>
               <MaterialIcons name="image" size={18} color={COLORS.outline} />
             </TouchableOpacity>
           </View>
@@ -212,6 +261,22 @@ export function EntryEditorScreen() {
               textAlignVertical="top"
             />
           </View>
+
+          {/* Media Previews */}
+          {(attachedMedia.length > 0 || pendingAssets.length > 0) && (
+            <ScrollView horizontal style={styles.mediaScroll} showsHorizontalScrollIndicator={false}>
+              {attachedMedia.map(m => (
+                <View key={m.id} style={styles.mediaWrapper}>
+                  <DecryptedImage fileName={m.fileName} mimeType={m.mimeType} style={styles.mediaPreview} />
+                </View>
+              ))}
+              {pendingAssets.map((asset, i) => (
+                <View key={`pending-${i}`} style={styles.mediaWrapper}>
+                  <Image source={{ uri: asset.uri }} style={styles.mediaPreview} />
+                </View>
+              ))}
+            </ScrollView>
+          )}
         </ScrollView>
 
         {/* Footer */}
@@ -372,6 +437,24 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     minHeight: 240,
     paddingVertical: 0,
+  },
+  
+  // Media
+  mediaScroll:      {
+    paddingHorizontal: 20,
+    marginBottom: 20,
+  },
+  mediaWrapper:     {
+    marginRight: 12,
+    borderRadius: 8,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '40',
+  },
+  mediaPreview:     {
+    width: 120,
+    height: 120,
+    resizeMode: 'cover',
   },
 
   // Footer

@@ -13,12 +13,15 @@ import { KeychainService }      from '@infra/keychain/KeychainService';
 import { SqliteJournalRepository }      from '@infra/database/repositories/SqliteJournalRepository';
 import { SqliteMoodRepository }         from '@infra/database/repositories/SqliteMoodRepository';
 import { SqliteDailySummaryRepository } from '@infra/database/repositories/SqliteDailySummaryRepository';
+import { SqliteMediaRepository }        from '@infra/database/repositories/SqliteMediaRepository';
 import { CreateVaultUseCase }  from '@domain/usecases/vault/CreateVaultUseCase';
 import { UnlockVaultUseCase }  from '@domain/usecases/vault/UnlockVaultUseCase';
 import { CreateEntryUseCase }  from '@domain/usecases/journal/CreateEntryUseCase';
 import { UpdateEntryUseCase }  from '@domain/usecases/journal/UpdateEntryUseCase';
 import { DeleteEntryUseCase }  from '@domain/usecases/journal/DeleteEntryUseCase';
 import { SetMoodUseCase }      from '@domain/usecases/mood/SetMoodUseCase';
+import { AddMediaUseCase }     from '@domain/usecases/journal/AddMediaUseCase';
+import { DeleteMediaUseCase }  from '@domain/usecases/journal/DeleteMediaUseCase';
 
 // ─── Singletons ──────────────────────────────────────────────────────────────
 export const vaultStorage  = new InternalVaultStorage();
@@ -35,6 +38,9 @@ export function getMoodRepo() {
 }
 export function getDailySummaryRepo() {
   return new SqliteDailySummaryRepository(dbManager.getDb());
+}
+export function getMediaRepo() {
+  return new SqliteMediaRepository(dbManager.getDb());
 }
 
 // ─── Use cases ───────────────────────────────────────────────────────────────
@@ -56,4 +62,10 @@ export function getDeleteEntryUseCase() {
 }
 export function getSetMoodUseCase() {
   return new SetMoodUseCase(getMoodRepo(), getDailySummaryRepo());
+}
+export function getAddMediaUseCase() {
+  return new AddMediaUseCase(getMediaRepo());
+}
+export function getDeleteMediaUseCase() {
+  return new DeleteMediaUseCase(getMediaRepo(), vaultStorage);
 }

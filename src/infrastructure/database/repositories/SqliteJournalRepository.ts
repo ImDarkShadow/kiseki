@@ -22,6 +22,34 @@ interface EntryRow {
   mood?: number | null; color?: string | null;
 }
 
+interface MediaRow {
+  id: string; entryId: string; mediaType: string; mimeType: string;
+  fileName: string; fileSizeBytes: number; originalSizeBytes: number;
+  width: number | null; height: number | null; durationMs: number | null;
+  thumbnailId: string | null; sortOrder: number;
+  createdAt: string; updatedAt: string; deletedAt: string | null;
+}
+
+function rowToMedia(row: MediaRow): MediaAttachment {
+  return {
+    id: row.id,
+    entryId: row.entryId,
+    mediaType: row.mediaType as MediaAttachment['mediaType'],
+    mimeType: row.mimeType,
+    fileName: row.fileName,
+    fileSizeBytes: row.fileSizeBytes,
+    originalSizeBytes: row.originalSizeBytes,
+    width: row.width,
+    height: row.height,
+    durationMs: row.durationMs,
+    thumbnailId: row.thumbnailId,
+    sortOrder: row.sortOrder,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    deletedAt: row.deletedAt,
+  };
+}
+
 function rowToEntry(row: EntryRow): JournalEntry {
   return {
     id: row.id,
@@ -48,7 +76,10 @@ export class SqliteJournalRepository implements IJournalRepository {
       [id],
     );
     const row = result.rows?.[0] as EntryRow | undefined;
-    return row ? rowToEntry(row) : null;
+    if (!row) return null;
+    const entry = rowToEntry(row);
+    await this.attachMedia([entry]);
+    return entry;
   }
 
   async findByDate(date: ISODate): Promise<JournalEntry[]> {
@@ -58,7 +89,9 @@ export class SqliteJournalRepository implements IJournalRepository {
        ORDER BY e.createdAt ASC`,
       [date],
     );
-    return ((result.rows ?? []) as unknown as EntryRow[]).map(rowToEntry);
+    const entries = ((result.rows ?? []) as unknown as EntryRow[]).map(rowToEntry);
+    await this.attachMedia(entries);
+    return entries;
   }
 
   async findPage(cursor: string | null, limit: number): Promise<JournalEntry[]> {
@@ -77,7 +110,9 @@ export class SqliteJournalRepository implements IJournalRepository {
          LIMIT ?`;
     const params = cursor ? [cursor, limit] : [limit];
     const result = await this.db.execute(sql, params);
-    return ((result.rows ?? []) as unknown as EntryRow[]).map(rowToEntry);
+    const entries = ((result.rows ?? []) as unknown as EntryRow[]).map(rowToEntry);
+    await this.attachMedia(entries);
+    return entries;
   }
 
   async search(query: SearchQuery): Promise<SearchResult[]> {
@@ -114,12 +149,15 @@ export class SqliteJournalRepository implements IJournalRepository {
     `;
 
     const result = await this.db.execute(sql, params);
-    return ((result.rows ?? []) as unknown as Array<EntryRow & { snippet: string; rank: number }>)
+    const searchResults = ((result.rows ?? []) as unknown as Array<EntryRow & { snippet: string; rank: number }>)
       .map(row => ({
         entry: rowToEntry(row),
         snippet: row.snippet ?? '',
         rank: row.rank ?? 0,
       }));
+      
+    await this.attachMedia(searchResults.map(sr => sr.entry));
+    return searchResults;
   }
 
   async save(entry: JournalEntry): Promise<void> {
@@ -154,5 +192,28 @@ export class SqliteJournalRepository implements IJournalRepository {
     await this.db.execute(
       `INSERT INTO fts_entries(fts_entries) VALUES('rebuild')`,
     );
+  }
+
+  private async attachMedia(entries: JournalEntry[]): Promise<void> {
+    if (entries.length === 0) return;
+    const entryIds = entries.map(e => `'${e.id}'`).join(',');
+    const result = await this.db.execute(
+      `SELECT * FROM media WHERE entryId IN (${entryIds}) AND deletedAt IS NULL ORDER BY sortOrder ASC, createdAt ASC`
+    );
+    const mediaRows = ((result.rows ?? []) as unknown as MediaRow[]).map(rowToMedia);
+    
+    // Group by entryId
+    const mediaByEntry = new Map<string, MediaAttachment[]>();
+    for (const media of mediaRows) {
+      if (!mediaByEntry.has(media.entryId)) {
+        mediaByEntry.set(media.entryId, []);
+      }
+      mediaByEntry.get(media.entryId)!.push(media);
+    }
+    
+    // Assign to entries
+    for (const entry of entries) {
+      entry.media = mediaByEntry.get(entry.id) ?? [];
+    }
   }
 }

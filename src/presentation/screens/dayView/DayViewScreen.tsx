@@ -13,6 +13,7 @@ import { formatDate } from '@shared/utils/dateHelpers';
 import type { MoodLevel } from '@domain/entities';
 import { useQuery } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import { DecryptedImage } from '@shared/components/DecryptedImage';
 
 const MOOD_LABELS: Record<MoodLevel, string> = { 1:'Awful', 2:'Bad', 3:'Neutral', 4:'Good', 5:'Excellent' };
 
@@ -92,6 +93,17 @@ export function DayViewScreen() {
               >
                 {entry.title && <Text style={styles.entryTitle}>{entry.title}</Text>}
                 <Text style={styles.entryBody} numberOfLines={5}>{entry.body}</Text>
+                
+                {entry.media && entry.media.length > 0 && (
+                  <ScrollView horizontal style={styles.mediaScroll} showsHorizontalScrollIndicator={false}>
+                    {entry.media.map(m => (
+                      <View key={m.id} style={styles.mediaWrapper}>
+                        <DecryptedImage fileName={m.fileName} mimeType={m.mimeType} style={styles.mediaPreview} />
+                      </View>
+                    ))}
+                  </ScrollView>
+                )}
+
                 <Text style={styles.entryMeta}>{entry.wordCount} words · {entry.entryType}</Text>
               </TouchableOpacity>
             ))}
@@ -182,6 +194,23 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     letterSpacing: 0.5,
     fontFamily: 'monospace',
+  },
+  
+  // Media in DayView
+  mediaScroll:      {
+    marginTop: 12,
+  },
+  mediaWrapper:     {
+    marginRight: 10,
+    borderRadius: 8,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '40',
+  },
+  mediaPreview:     {
+    width: 80,
+    height: 80,
+    resizeMode: 'cover',
   },
 
   // Add more button

@@ -1,5 +1,6 @@
 // src/infrastructure/vault/InternalVaultStorage.ts
 import RNFS from 'react-native-fs';
+import { Buffer } from 'buffer';
 import type { IVaultStorage } from './IVaultStorage';
 import { VaultLocation } from './VaultLocation';
 
@@ -34,6 +35,18 @@ export class InternalVaultStorage implements IVaultStorage {
 
   async readMediaFile(fileName: string): Promise<string> {
     return `${this.root}/media/originals/${fileName}`;
+  }
+
+  async writeEncryptedMediaFile(fileName: string, encryptedBlob: Buffer): Promise<string> {
+    const dest = `${this.root}/media/originals/${fileName}`;
+    await RNFS.writeFile(dest, encryptedBlob.toString('base64'), 'base64');
+    return dest;
+  }
+
+  async readEncryptedMediaFile(fileName: string): Promise<Buffer> {
+    const path = `${this.root}/media/originals/${fileName}`;
+    const base64 = await RNFS.readFile(path, 'base64');
+    return Buffer.from(base64, 'base64');
   }
 
   async deleteMediaFile(fileName: string): Promise<void> {

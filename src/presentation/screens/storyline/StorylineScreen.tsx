@@ -15,6 +15,7 @@ import { yearOf, monthOf, monthName, formatDate } from '@shared/utils/dateHelper
 import { todayLocalDate } from '@shared/utils/dateHelpers';
 import { useQuery } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import { DecryptedImage } from '@shared/components/DecryptedImage';
 
 const PAGE = 20;
 
@@ -100,7 +101,8 @@ export function StorylineScreen() {
     if (item.type === 'entry') {
       const { entry } = item;
       const tags: string[] = (entry as any).tags ?? [];
-      const hasImage = !!(entry as any).imageUri;
+      const hasImage = entry.media && entry.media.length > 0;
+      const firstMedia = hasImage ? entry.media![0] : null;
       const isQuote = isQuoteEntry(entry);
       const timestampStr = formatEntryTimestamp(entry);
 
@@ -124,10 +126,11 @@ export function StorylineScreen() {
               activeOpacity={0.75}
             >
               {/* Image (No padding) */}
-              {hasImage && (
+              {hasImage && firstMedia && (
                 <View style={styles.imageWrap}>
-                  <Image
-                    source={{ uri: (entry as any).imageUri }}
+                  <DecryptedImage
+                    fileName={firstMedia.fileName}
+                    mimeType={firstMedia.mimeType}
                     style={styles.entryImage}
                     resizeMode="cover"
                   />

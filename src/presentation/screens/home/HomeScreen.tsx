@@ -14,6 +14,7 @@ import { todayLocalDate, formatDate } from '@shared/utils/dateHelpers';
 import type { JournalEntry } from '@domain/entities';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import { DecryptedImage } from '@shared/components/DecryptedImage';
 import quotes from '@shared/assets/quotes.json'; // adjust path if needed, we'll see if this works, if not we'll use root path. Wait, quotes.json is in the project root. Let's use relative path.
 
 type Nav = NativeStackNavigationProp<MainStackParamList>;
@@ -45,15 +46,17 @@ function MemoryCard({
   entry,
   onPress,
 }: { entry: JournalEntry; onPress: () => void }) {
-  const hasImage = !!(entry as any).imageUri;
+  const hasImage = entry.media && entry.media.length > 0;
+  const firstMedia = hasImage ? entry.media![0] : null;
   const tags: string[] = (entry as any).tags ?? [];
   const timeStr = formatEntryTime((entry as any).createdAt);
 
   return (
     <TouchableOpacity style={styles.memCard} onPress={onPress} activeOpacity={0.8}>
-      {hasImage && (
-        <Image
-          source={{ uri: (entry as any).imageUri }}
+      {hasImage && firstMedia && (
+        <DecryptedImage
+          fileName={firstMedia.fileName}
+          mimeType={firstMedia.mimeType}
           style={styles.memImage}
           resizeMode="cover"
         />
