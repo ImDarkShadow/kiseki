@@ -28,13 +28,13 @@ export function DayViewScreen() {
   const { data: entries = [] } = useQuery({
     queryKey: ['dayEntries', date],
     queryFn:  () => getJournalRepo().findByDate(date),
-    staleTime: 0,
+    staleTime: 30_000,
   });
 
   const { data: summary } = useQuery({
     queryKey: ['daySummary', date],
     queryFn:  () => getDailySummaryRepo().findByDate(date),
-    staleTime: 0,
+    staleTime: 30_000,
   });
 
   const handleNewEntry = useCallback(() => {

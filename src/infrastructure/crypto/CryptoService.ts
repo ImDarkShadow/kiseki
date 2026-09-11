@@ -22,6 +22,7 @@ import {
   HKDF_INFO_MEDIA,
 } from '@shared/constants/CryptoConstants';
 import Aes from 'react-native-aes-crypto';
+import { NativeCrypto } from './NativeCryptoBridge';
 
 export class CryptoService {
   /** Generate cryptographically secure random bytes */
@@ -51,8 +52,19 @@ export class CryptoService {
       10000,
       Math.floor(params.memoryCost * params.timeCost),
     );
+    const keyLengthBits = params.outputLength * 8;
+
+    if (NativeCrypto.isAvailable()) {
+      try {
+        const derivedKeyHex = await NativeCrypto.pbkdf2(password, saltHex, iterations, keyLengthBits);
+        return Buffer.from(derivedKeyHex, 'hex');
+      } catch (e) {
+        console.warn('NativeCrypto.pbkdf2 failed, falling back to Aes.pbkdf2', e);
+      }
+    }
+
     // outputLength is in bits for Aes.pbkdf2
-    const derivedKeyHex = await Aes.pbkdf2(password, saltHex, iterations, params.outputLength * 8, 'sha512');
+    const derivedKeyHex = await Aes.pbkdf2(password, saltHex, iterations, keyLengthBits, 'sha512');
     return Buffer.from(derivedKeyHex, 'hex');
   }
 
@@ -86,10 +98,9 @@ export class CryptoService {
     
     const base64Ciphertext = await Aes.encrypt(base64Plaintext, keyHex, ivHex, 'aes-256-cbc');
     const ciphertextBuffer = Buffer.from(base64Ciphertext, 'base64');
-    const ciphertextHex = ciphertextBuffer.toString('hex');
     
-    // Generate HMAC-256 for Authenticated Encryption
-    const macHex = await Aes.hmac256(ivHex + ciphertextHex, keyHex);
+    // Generate HMAC-256 directly with ivHex + base64Ciphertext (avoids allocating 10MB+ hex strings)
+    const macHex = await Aes.hmac256(ivHex + base64Ciphertext, keyHex);
     
     const iv = Buffer.from(ivHex, 'hex');
     const mac = Buffer.from(macHex, 'hex');
@@ -110,15 +121,18 @@ export class CryptoService {
     const ivHex = iv.toString('hex');
     const macHex = mac.toString('hex');
     const keyHex = key.toString('hex');
-    const ciphertextHex = ciphertextBuffer.toString('hex');
+    const base64Ciphertext = ciphertextBuffer.toString('base64');
     
-    // Verify HMAC
-    const expectedMacHex = await Aes.hmac256(ivHex + ciphertextHex, keyHex);
+    // Verify HMAC using lean base64 (with backwards compatibility fallback to legacy hex)
+    let expectedMacHex = await Aes.hmac256(ivHex + base64Ciphertext, keyHex);
     if (macHex !== expectedMacHex) {
-      throw new Error('Authentication Failed: The media file is corrupted or tampered with.');
+      const ciphertextHex = ciphertextBuffer.toString('hex');
+      expectedMacHex = await Aes.hmac256(ivHex + ciphertextHex, keyHex);
+      if (macHex !== expectedMacHex) {
+        throw new Error('Authentication Failed: The media file is corrupted or tampered with.');
+      }
     }
     
-    const base64Ciphertext = ciphertextBuffer.toString('base64');
     const base64Plaintext = await Aes.decrypt(base64Ciphertext, keyHex, ivHex, 'aes-256-cbc');
     
     // Convert back from Base64 to binary
@@ -131,6 +145,49 @@ export class CryptoService {
     const salt = this.randomBytes(32);
     await this.deriveKey('benchmark-password', salt.toString('hex'), params);
     return Date.now() - start;
+  }
+
+  /**
+   * Fast streaming file encryption (AES-256-CBC + HMAC-SHA256).
+   * Directly streams source file into encrypted destination on a native background thread.
+   * Zero JavaScript heap allocations, zero bridge memory bloat.
+   */
+  async encryptFileStreaming(
+    sourceUri: string,
+    destPath: string,
+    key: Buffer,
+  ): Promise<{ fileSizeBytes: number }> {
+    const keyHex = key.toString('hex');
+    if (NativeCrypto.isAvailable()) {
+      const res = await NativeCrypto.encryptFile(sourceUri, destPath, keyHex);
+      return { fileSizeBytes: res.fileSizeBytes };
+    }
+
+    // Fallback for environments without native module (e.g. unit tests)
+    const RNFS = require('react-native-fs');
+    const base64 = await RNFS.readFile(sourceUri, 'base64');
+    const plaintext = Buffer.from(base64, 'base64');
+    const encryptedBlob = await this.encryptMedia(plaintext, key);
+    await RNFS.writeFile(destPath, encryptedBlob.toString('base64'), 'base64');
+    return { fileSizeBytes: encryptedBlob.length };
+  }
+
+  /**
+   * Decrypt an encrypted media file directly into volatile RAM (as Base64 string).
+   * NEVER writes plaintext to disk.
+   */
+  async decryptFileToMemory(sourcePath: string, key: Buffer): Promise<string> {
+    const keyHex = key.toString('hex');
+    if (NativeCrypto.isAvailable()) {
+      return await NativeCrypto.decryptToMemory(sourcePath, keyHex);
+    }
+
+    // Fallback for environments without native module (e.g. unit tests)
+    const RNFS = require('react-native-fs');
+    const base64Ciphertext = await RNFS.readFile(sourcePath, 'base64');
+    const encryptedBlob = Buffer.from(base64Ciphertext, 'base64');
+    const plaintextBuffer = await this.decryptMedia(encryptedBlob, key);
+    return plaintextBuffer.toString('base64');
   }
 
   /** Convert a Buffer to a lowercase hex string */

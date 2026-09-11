@@ -18,50 +18,45 @@ import { DecryptedImage } from '@shared/components/DecryptedImage';
 
 type Nav = NativeStackNavigationProp<MainStackParamList>;
 
-const RECENT_PATH = `${RNFS.DocumentDirectoryPath}/recent_searches.json`;
-
 export function SearchScreen() {
   const nav   = useNavigation<Nav>();
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [recent, setRecent] = useState<string[]>([]);
 
+  // 300ms debounce to prevent firing FTS5 queries on every single keystroke
   useEffect(() => {
-    RNFS.exists(RECENT_PATH).then(exists => {
-      if (exists) {
-        RNFS.readFile(RECENT_PATH, 'utf8').then(data => {
-          try { setRecent(JSON.parse(data)); } catch {}
-        });
-      }
-    });
-  }, []);
+    const handler = setTimeout(() => {
+      setDebouncedQuery(query);
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [query]);
 
   const saveRecent = useCallback((term: string) => {
     if (term.trim().length < 2) return;
     setRecent(prev => {
-      const next = [term.trim(), ...prev.filter(t => t !== term.trim())].slice(0, 10);
-      RNFS.writeFile(RECENT_PATH, JSON.stringify(next), 'utf8').catch(console.error);
-      return next;
+      return [term.trim(), ...prev.filter(t => t !== term.trim())].slice(0, 8);
     });
   }, []);
 
   const { data: results = [], isFetching } = useQuery({
-    queryKey: ['search', query],
+    queryKey: ['search', debouncedQuery],
     queryFn: () =>
-      query.trim().length >= 2
-        ? getJournalRepo().search({ text: query.trim(), limit: 30 })
+      debouncedQuery.trim().length >= 2
+        ? getJournalRepo().search({ text: debouncedQuery.trim(), limit: 30 })
         : Promise.resolve([]),
-    staleTime: 5_000,
-    placeholderData: [],
+    staleTime: 10_000,
   });
 
   useEffect(() => {
-    if (query.trim().length >= 2 && results.length > 0 && !isFetching) {
+    if (debouncedQuery.trim().length >= 2 && results.length > 0 && !isFetching) {
       const timer = setTimeout(() => {
-        saveRecent(query);
+        saveRecent(debouncedQuery);
       }, 1000);
       return () => clearTimeout(timer);
     }
-  }, [query, results.length, isFetching, saveRecent]);
+    return undefined;
+  }, [debouncedQuery, results.length, isFetching, saveRecent]);
 
   const handleResultPress = useCallback((date: string) => {
     saveRecent(query);
@@ -75,33 +70,36 @@ export function SearchScreen() {
     setQuery('');
   }, [results.length, query, saveRecent]);
 
-  const renderItem = useCallback(({ item }: { item: SearchResult }) => (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={() => handleResultPress(item.entry.date)}
-      activeOpacity={0.8}
-    >
-      <View style={{ flex: 1 }}>
-        <View style={styles.cardMeta}>
-          <MaterialIcons name="history" size={14} color={COLORS.outline} style={{ marginRight: 6 }} />
-          <Text style={styles.cardDate}>{formatDate(item.entry.date)}</Text>
+  const renderItem = useCallback(({ item }: { item: SearchResult }) => {
+    const firstMedia = item.entry.media && item.entry.media.length > 0 ? item.entry.media[0] : null;
+    return (
+      <TouchableOpacity
+        style={styles.card}
+        onPress={() => handleResultPress(item.entry.date)}
+        activeOpacity={0.8}
+      >
+        <View style={{ flex: 1 }}>
+          <View style={styles.cardMeta}>
+            <MaterialIcons name="history" size={14} color={COLORS.outline} style={{ marginRight: 6 }} />
+            <Text style={styles.cardDate}>{formatDate(item.entry.date)}</Text>
+          </View>
+          {item.entry.title && <Text style={styles.cardTitle}>{item.entry.title}</Text>}
+          <Text style={styles.cardSnippet}>
+            {item.snippet.replace(/<[^>]+>/g, '')}
+          </Text>
         </View>
-        {item.entry.title && <Text style={styles.cardTitle}>{item.entry.title}</Text>}
-        <Text style={styles.cardSnippet}>
-          {item.snippet.replace(/<[^>]+>/g, '')}
-        </Text>
-      </View>
-      {item.entry.media && item.entry.media.length > 0 && (
-        <View style={styles.cardImageWrap}>
-          <DecryptedImage 
-            fileName={item.entry.media[0].fileName} 
-            mimeType={item.entry.media[0].mimeType} 
-            style={styles.cardImage} 
-          />
-        </View>
-      )}
-    </TouchableOpacity>
-  ), [handleResultPress]);
+        {firstMedia && (
+          <View style={styles.cardImageWrap}>
+            <DecryptedImage 
+              fileName={firstMedia.fileName} 
+              mimeType={firstMedia.mimeType} 
+              style={styles.cardImage} 
+            />
+          </View>
+        )}
+      </TouchableOpacity>
+    );
+  }, [handleResultPress]);
 
   const showHint = query.trim().length < 2;
 

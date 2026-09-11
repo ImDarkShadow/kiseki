@@ -1,9 +1,16 @@
 // src/shared/components/DecryptedImage.tsx
 import React, { useEffect, useState } from 'react';
-import { Image, ActivityIndicator, View, StyleSheet, type StyleProp, type ImageStyle } from 'react-native';
+import {
+  Image,
+  ActivityIndicator,
+  View,
+  StyleSheet,
+  type StyleProp,
+  type ImageStyle,
+  type ImageResizeMode,
+} from 'react-native';
 import { vaultStorage, cryptoService, keychainService } from '@di/container';
-
-import type { ImageResizeMode, StyleProp, ImageStyle } from 'react-native';
+import { getCachedDecryptedUri, cacheDecryptedMemory } from '@shared/utils/mediaCache';
 
 interface Props {
   fileName: string;
@@ -18,19 +25,33 @@ export function DecryptedImage({ fileName, mimeType, style, resizeMode }: Props)
 
   useEffect(() => {
     let mounted = true;
+
     async function load() {
       try {
-        const encryptedBlob = await vaultStorage.readEncryptedMediaFile(fileName);
-        const plaintextBuffer = await cryptoService.decryptMedia(encryptedBlob, keychainService.mediaKey);
-        const base64 = plaintextBuffer.toString('base64');
+        // 1. Check session decrypted file/memory cache first
+        const cached = await getCachedDecryptedUri(fileName);
+        if (cached && mounted) {
+          setUri(cached);
+          return;
+        }
+
+        // 2. Cache miss: Decrypt directly into volatile RAM via CryptoService
+        const originalsDir = await vaultStorage.getOriginalsDir();
+        const filePath = `${originalsDir}/${fileName}`;
+        const base64 = await cryptoService.decryptFileToMemory(filePath, keychainService.mediaKey);
+        const dataUri = `data:${mimeType};base64,${base64}`;
+
+        // 3. Store in volatile in-memory cache (never touches disk)
+        await cacheDecryptedMemory(fileName, dataUri);
         if (mounted) {
-          setUri(`data:${mimeType};base64,${base64}`);
+          setUri(dataUri);
         }
       } catch (e) {
         console.warn('Failed to decrypt image', fileName, e);
         if (mounted) setError(true);
       }
     }
+
     load();
     return () => { mounted = false; };
   }, [fileName, mimeType]);
@@ -38,7 +59,7 @@ export function DecryptedImage({ fileName, mimeType, style, resizeMode }: Props)
   if (error) {
     return (
       <View style={[styles.fallback, style]}>
-        {/* Placeholder for broken image */}
+        {/* Placeholder for broken/tampered image */}
       </View>
     );
   }
@@ -46,7 +67,7 @@ export function DecryptedImage({ fileName, mimeType, style, resizeMode }: Props)
   if (!uri) {
     return (
       <View style={[styles.fallback, style]}>
-        <ActivityIndicator size="small" />
+        <ActivityIndicator size="small" color="#8e9192" />
       </View>
     );
   }
@@ -56,7 +77,7 @@ export function DecryptedImage({ fileName, mimeType, style, resizeMode }: Props)
 
 const styles = StyleSheet.create({
   fallback: {
-    backgroundColor: '#333',
+    backgroundColor: '#1c1b1b',
     justifyContent: 'center',
     alignItems: 'center',
   },

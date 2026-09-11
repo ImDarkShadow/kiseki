@@ -10,10 +10,10 @@ export interface AddMediaRequest {
   fileName: string;
   fileSizeBytes: number;
   originalSizeBytes: number;
-  width?: number;
-  height?: number;
-  durationMs?: number;
-  sortOrder?: number;
+  width?: number | null;
+  height?: number | null;
+  durationMs?: number | null;
+  sortOrder?: number | null;
 }
 
 export class AddMediaUseCase {

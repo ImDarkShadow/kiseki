@@ -73,3 +73,10 @@ yarn-error.log
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+# Logs & Patches
+*.log
+logcat*.txt
+*.patch
+*.orig
+*.html.scratch

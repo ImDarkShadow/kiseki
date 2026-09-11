@@ -1,6 +1,6 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Linking, Modal, TouchableWithoutFeedback
+  View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, Linking, Modal, TextInput, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVault } from '@app/providers/VaultProvider';
@@ -9,15 +9,16 @@ import {
   SESSION_LOCK_OPTIONS, type SessionLockMs,
 } from '@shared/constants/CryptoConstants';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
+import { NativeCrypto, type BiometricStatus } from '@infra/crypto/NativeCryptoBridge';
 
 function SettingsRow({
   label, value, onPress, danger, external,
 }: {
   label: string;
-  value?: string;
-  onPress?: () => void;
-  danger?: boolean;
-  external?: boolean;
+  value?: string | undefined;
+  onPress?: (() => void) | undefined;
+  danger?: boolean | undefined;
+  external?: boolean | undefined;
 }) {
   return (
     <TouchableOpacity style={styles.row} onPress={onPress} activeOpacity={onPress ? 0.7 : 1}>
@@ -37,6 +38,72 @@ function SettingsRow({
 export function SettingsScreen() {
   const { lock, sessionLockMs, setSessionLockMs } = useVault();
   const [isPickerVisible, setPickerVisible] = useState(false);
+  const [biometricStatus, setBiometricStatus] = useState<BiometricStatus | null>(null);
+  const [isBioModalVisible, setBioModalVisible] = useState(false);
+  const [bioPassword, setBioPassword] = useState('');
+  const [bioError, setBioError] = useState('');
+  const [bioLoading, setBioLoading] = useState(false);
+
+  useEffect(() => {
+    NativeCrypto.canAuthenticate().then(setBiometricStatus).catch(() => {});
+  }, []);
+
+  const handleToggleBiometric = useCallback(async () => {
+    if (!biometricStatus?.isAvailable) {
+      Alert.alert(
+        'Biometrics Not Available',
+        'Your device does not support hardware biometric authentication or no fingerprints are enrolled in system settings.',
+      );
+      return;
+    }
+
+    if (biometricStatus.enabledInApp) {
+      Alert.alert(
+        'Disable Fingerprint Lock',
+        'Disable fingerprint unlock and permanently remove the hardware key from the Android Keystore (TEE)?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Disable',
+            style: 'destructive',
+            onPress: async () => {
+              await NativeCrypto.disableBiometric();
+              const s = await NativeCrypto.canAuthenticate();
+              setBiometricStatus(s);
+            },
+          },
+        ],
+      );
+    } else {
+      setBioPassword('');
+      setBioError('');
+      setBioModalVisible(true);
+    }
+  }, [biometricStatus]);
+
+  const handleConfirmEnableBio = useCallback(async () => {
+    if (!bioPassword) {
+      setBioError('Please enter your master password');
+      return;
+    }
+    setBioLoading(true);
+    setBioError('');
+    try {
+      const res = await NativeCrypto.enableBiometric(bioPassword);
+      if (res.success) {
+        setBioModalVisible(false);
+        const s = await NativeCrypto.canAuthenticate();
+        setBiometricStatus(s);
+        Alert.alert('Fingerprint Lock Enabled', 'Your vault key is now securely locked inside the Android Keystore (TEE).');
+      } else if (!res.canceled && res.error) {
+        setBioError(res.error);
+      }
+    } catch (e: any) {
+      setBioError(e?.message || 'Biometric enrollment failed');
+    } finally {
+      setBioLoading(false);
+    }
+  }, [bioPassword]);
 
   const handleLockNow = useCallback(() => {
     Alert.alert('Lock Vault', 'You will need your password to unlock again.', [
@@ -90,6 +157,17 @@ export function SettingsScreen() {
             label="Security Level"
             value="Standard"
             onPress={handleChangeSecurityLevel}
+          />
+          <SettingsRow
+            label="Fingerprint / TEE Lock"
+            value={
+              !biometricStatus?.isAvailable
+                ? 'Not Supported'
+                : biometricStatus.enabledInApp
+                ? 'Enabled'
+                : 'Disabled'
+            }
+            onPress={biometricStatus?.isAvailable ? handleToggleBiometric : undefined}
           />
           <View style={styles.divider} />
           <SettingsRow
@@ -168,6 +246,62 @@ export function SettingsScreen() {
               );
             })}
           </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Biometric Enable Modal */}
+      <Modal
+        visible={isBioModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setBioModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setBioModalVisible(false)}
+        >
+          <TouchableOpacity activeOpacity={1} style={styles.bioModalContainer}>
+            <MaterialIcons name="fingerprint" size={36} color={COLORS.primary} style={{ alignSelf: 'center', marginBottom: 8 }} />
+            <Text style={styles.dropdownTitle}>Enable Fingerprint Lock</Text>
+            <Text style={styles.dropdownSubtitle}>Enter your master password to store your key in the Android Keystore (TEE)</Text>
+
+            <TextInput
+              style={styles.bioInput}
+              placeholder="Enter Master Password"
+              placeholderTextColor={COLORS.outline + '80'}
+              secureTextEntry
+              value={bioPassword}
+              onChangeText={t => { setBioPassword(t); setBioError(''); }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              textAlign="center"
+            />
+
+            {!!bioError && <Text style={styles.bioErrorText}>{bioError}</Text>}
+
+            <View style={styles.bioBtnRow}>
+              <TouchableOpacity
+                style={styles.bioCancelBtn}
+                onPress={() => setBioModalVisible(false)}
+                disabled={bioLoading}
+              >
+                <Text style={styles.bioCancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.bioConfirmBtn, bioLoading && { opacity: 0.6 }]}
+                onPress={handleConfirmEnableBio}
+                disabled={bioLoading}
+              >
+                {bioLoading ? (
+                  <ActivityIndicator size="small" color={COLORS.onPrimary} />
+                ) : (
+                  <Text style={styles.bioConfirmBtnText}>Enroll</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
     </SafeAreaView>
@@ -293,5 +427,63 @@ const styles = StyleSheet.create({
   dropdownOptionTextSelected: {
     fontWeight: '600',
     color: COLORS.primary,
+  },
+  bioModalContainer: {
+    width: '100%',
+    backgroundColor: COLORS.surfaceContainer,
+    borderRadius: 16,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '20',
+  },
+  bioInput: {
+    height: 52,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '50',
+    backgroundColor: 'rgba(18,18,18,0.6)',
+    color: COLORS.onSurface,
+    paddingHorizontal: 16,
+    fontSize: 16,
+    letterSpacing: 2,
+    marginTop: 8,
+  },
+  bioErrorText: {
+    color: COLORS.error,
+    fontSize: 13,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  bioBtnRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 20,
+  },
+  bioCancelBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '40',
+  },
+  bioCancelBtnText: {
+    color: COLORS.outline,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  bioConfirmBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 8,
+    backgroundColor: COLORS.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  bioConfirmBtnText: {
+    color: COLORS.onPrimary,
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

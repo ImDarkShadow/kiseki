@@ -92,10 +92,46 @@ export function EntryEditorScreen() {
   }, [entryId, date]);
 
   const handleSelectImage = useCallback(() => {
-    launchImageLibrary({ mediaType: 'mixed', selectionLimit: 0 }, (res) => {
-      if (res.didCancel || !res.assets) return;
-      setPendingAssets(prev => [...prev, ...res.assets!]);
-    });
+    Alert.alert(
+      'Attach Image',
+      'Choose image import quality:',
+      [
+        {
+          text: 'Original / Raw (Full Quality)',
+          onPress: () => {
+            launchImageLibrary({
+              mediaType: 'photo',
+              selectionLimit: 0,
+              quality: 1.0,
+            }, (res) => {
+              if (res.didCancel || !res.assets) return;
+              setPendingAssets(prev => [...prev, ...res.assets!]);
+            });
+          },
+        },
+        {
+          text: 'Optimized (Fast & Compact)',
+          onPress: () => {
+            launchImageLibrary({
+              mediaType: 'photo',
+              selectionLimit: 0,
+              maxWidth: 1600,
+              maxHeight: 1600,
+              quality: 0.8,
+            }, (res) => {
+              if (res.didCancel || !res.assets) return;
+              setPendingAssets(prev => [...prev, ...res.assets!]);
+            });
+          },
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+      { cancelable: true },
+    );
+  }, []);
+
+  const handleRemovePendingAsset = useCallback((index: number) => {
+    setPendingAssets(prev => prev.filter((_, i) => i !== index));
   }, []);
 
   const handleSave = useCallback(async () => {
@@ -116,31 +152,35 @@ export function EntryEditorScreen() {
         await getSetMoodUseCase().execute({ date, mood });
       }
 
-      // Process pending media
+      // Process pending media via streaming native crypto
       if (activeEntryId && pendingAssets.length > 0) {
+        const originalsDir = await vaultStorage.getOriginalsDir();
         for (const asset of pendingAssets) {
           if (!asset.uri) continue;
-          const base64 = await RNFS.readFile(asset.uri, 'base64');
-          const plaintext = Buffer.from(base64, 'base64');
-          const encryptedBlob = await cryptoService.encryptMedia(plaintext, keychainService.mediaKey);
-          
-          const encFileName = uuidv4() + '.enc';
-          await vaultStorage.writeEncryptedMediaFile(encFileName, encryptedBlob);
-          
+          const encFileName = `${Date.now()}_${uuidv4()}.enc`;
+          const destPath = `${originalsDir}/${encFileName}`;
+
+          const { fileSizeBytes } = await cryptoService.encryptFileStreaming(
+            asset.uri,
+            destPath,
+            keychainService.mediaKey,
+          );
+
           await getAddMediaUseCase().execute({
             entryId: activeEntryId,
             mediaType: asset.type?.startsWith('video/') ? 'video' : 'photo',
-            mimeType: asset.type || 'application/octet-stream',
+            mimeType: asset.type || 'image/jpeg',
             fileName: encFileName,
-            fileSizeBytes: encryptedBlob.length,
-            originalSizeBytes: asset.fileSize || plaintext.length,
-            width: asset.width,
-            height: asset.height,
+            fileSizeBytes,
+            originalSizeBytes: asset.fileSize || fileSizeBytes,
+            width: asset.width ?? null,
+            height: asset.height ?? null,
           });
         }
       }
 
       qc.invalidateQueries({ queryKey: ['dayEntries', date] });
+      qc.invalidateQueries({ queryKey: ['daySummary', date] });
       qc.invalidateQueries({ queryKey: ['storyline'] });
       qc.invalidateQueries({ queryKey: ['yearPixels'] });
       qc.invalidateQueries({ queryKey: ['homeRecent'] });
@@ -160,6 +200,7 @@ export function EntryEditorScreen() {
       { text: 'Delete', style: 'destructive', onPress: async () => {
         await getDeleteEntryUseCase().execute(entryId);
         qc.invalidateQueries({ queryKey: ['dayEntries', date] });
+        qc.invalidateQueries({ queryKey: ['daySummary', date] });
         qc.invalidateQueries({ queryKey: ['storyline'] });
         qc.invalidateQueries({ queryKey: ['yearPixels'] });
         qc.invalidateQueries({ queryKey: ['homeRecent'] });
@@ -273,6 +314,13 @@ export function EntryEditorScreen() {
               {pendingAssets.map((asset, i) => (
                 <View key={`pending-${i}`} style={styles.mediaWrapper}>
                   <Image source={{ uri: asset.uri }} style={styles.mediaPreview} />
+                  <TouchableOpacity
+                    style={styles.removeMediaBtn}
+                    onPress={() => handleRemovePendingAsset(i)}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialIcons name="close" size={14} color="#ffffff" />
+                  </TouchableOpacity>
                 </View>
               ))}
             </ScrollView>
@@ -455,6 +503,17 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     resizeMode: 'cover',
+  },
+  removeMediaBtn:   {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    borderRadius: 12,
+    width: 24,
+    height: 24,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 
   // Footer

@@ -1,5 +1,4 @@
-// src/presentation/screens/auth/UnlockVaultScreen.tsx
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   ActivityIndicator, Animated, KeyboardAvoidingView, Platform,
@@ -10,10 +9,14 @@ import { COLORS } from '@presentation/theme/colors';
 import { WrongPasswordError } from '@domain/usecases/vault/UnlockVaultUseCase';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 
+import { NativeCrypto, type BiometricStatus } from '@infra/crypto/NativeCryptoBridge';
+
 export function UnlockVaultScreen() {
   const { unlock } = useVault();
   const [password, setPassword] = useState('');
   const [loading, setLoading]   = useState(false);
+  const [biometricLoading, setBiometricLoading] = useState(false);
+  const [biometricStatus, setBiometricStatus] = useState<BiometricStatus | null>(null);
   const [error, setError]       = useState('');
   const shakeAnim = React.useRef(new Animated.Value(0)).current;
 
@@ -26,6 +29,49 @@ export function UnlockVaultScreen() {
       Animated.timing(shakeAnim, { toValue: 0,   duration: 60, useNativeDriver: true }),
     ]).start();
   }, [shakeAnim]);
+
+  const triggerBiometricUnlock = useCallback(async () => {
+    setBiometricLoading(true);
+    setError('');
+    try {
+      const res = await NativeCrypto.authenticateWithBiometric();
+      if (res.success && res.password) {
+        setLoading(true);
+        await unlock(res.password);
+      } else if (!res.canceled && res.error) {
+        setError(res.error);
+        shake();
+      }
+    } catch (e: any) {
+      setError(e?.message || 'Biometric authentication failed');
+      shake();
+    } finally {
+      setBiometricLoading(false);
+      setLoading(false);
+    }
+  }, [unlock, shake]);
+
+  useEffect(() => {
+    let mounted = true;
+    async function checkBio() {
+      try {
+        const status = await NativeCrypto.canAuthenticate();
+        if (mounted) {
+          setBiometricStatus(status);
+          if (status.enabledInApp) {
+            // Auto prompt fingerprint when opening screen
+            setTimeout(() => {
+              if (mounted) triggerBiometricUnlock();
+            }, 300);
+          }
+        }
+      } catch (e) {
+        console.warn('Biometric check failed', e);
+      }
+    }
+    checkBio();
+    return () => { mounted = false; };
+  }, [triggerBiometricUnlock]);
 
   const handleUnlock = useCallback(async () => {
     if (!password) return;
@@ -92,6 +138,24 @@ export function UnlockVaultScreen() {
               }
             </TouchableOpacity>
 
+            {biometricStatus?.enabledInApp && (
+              <TouchableOpacity
+                style={styles.biometricBtn}
+                onPress={triggerBiometricUnlock}
+                disabled={biometricLoading || loading}
+                activeOpacity={0.8}
+              >
+                {biometricLoading ? (
+                  <ActivityIndicator color={COLORS.primary} size="small" />
+                ) : (
+                  <>
+                    <MaterialIcons name="fingerprint" size={22} color={COLORS.primary} />
+                    <Text style={styles.biometricBtnText}>Unlock with Fingerprint</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+
             {!!error && <Text style={styles.error}>{error}</Text>}
           </View>
 
@@ -145,6 +209,24 @@ const styles = StyleSheet.create({
   },
   unlockBtnDisabled: { opacity: 0.6 },
   unlockBtnText:   { color: COLORS.onPrimary, fontSize: 14, fontWeight: '500', letterSpacing: 1 },
+  biometricBtn:    {
+    width: '100%',
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '40',
+    backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  biometricBtnText:{
+    color: COLORS.primary,
+    fontSize: 14,
+    fontWeight: '500',
+    letterSpacing: 0.5,
+  },
   error:           { color: COLORS.error, fontSize: 13, textAlign: 'center', marginTop: 4 },
   footer:          { alignItems: 'center', gap: 10 },
   footerBadgeRow:  { flexDirection: 'row', alignItems: 'center', gap: 5 },

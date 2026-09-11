@@ -17,6 +17,8 @@ import {
 import type { CreateVaultInput } from '@domain/usecases/vault/CreateVaultUseCase';
 import { DEFAULT_SESSION_LOCK_MS } from '@shared/constants/CryptoConstants';
 
+import { purgeMediaCache } from '@shared/utils/mediaCache';
+
 // ─── 5-second debounce to avoid locking on brief interruptions (incoming call)
 const BACKGROUND_DEBOUNCE_MS = 5_000;
 const SETTINGS_PATH = `${RNFS.DocumentDirectoryPath}/app_settings.json`;
@@ -67,6 +69,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
     keychainService.clearSession();
     dbManager.close();
+    purgeMediaCache().catch(() => {});
     setIsUnlocked(false);
   }, []);
 

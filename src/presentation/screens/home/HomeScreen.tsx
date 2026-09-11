@@ -5,7 +5,7 @@ import {
   Image, Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { MainStackParamList } from '@app/navigation/MainNavigator';
 import { getJournalRepo, getDailySummaryRepo, getSetMoodUseCase, getMoodRepo } from '@di/container';
@@ -15,7 +15,7 @@ import type { JournalEntry } from '@domain/entities';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { DecryptedImage } from '@shared/components/DecryptedImage';
-import quotes from '@shared/assets/quotes.json'; // adjust path if needed, we'll see if this works, if not we'll use root path. Wait, quotes.json is in the project root. Let's use relative path.
+import quotes from '@shared/assets/quotes.json';
 
 type Nav = NativeStackNavigationProp<MainStackParamList>;
 
@@ -106,18 +106,11 @@ export function HomeScreen() {
     });
   }, [today]);
 
-  useFocusEffect(
-    useCallback(() => {
-      queryClient.invalidateQueries({ queryKey: ['homeRecent'] });
-      queryClient.invalidateQueries({ queryKey: ['homeTotalDays'] });
-    }, [queryClient])
-  );
-
   // Recent entries (latest 5)
   const { data: recentEntries = [] } = useQuery<JournalEntry[]>({
     queryKey: ['homeRecent'],
     queryFn: () => getJournalRepo().findPage(null, 5),
-    staleTime: 0,
+    staleTime: 30_000,
     retry: false,
   });
 
@@ -132,15 +125,14 @@ export function HomeScreen() {
     retry: false,
   });
 
-  // Random quote for 2+ days (changes daily)
+  // Curated daily quote (changes daily based on date hash)
   const quoteObj = React.useMemo(() => {
-    const allQuotes = require('@shared/assets/quotes.json');
     let hash = 0;
     for (let i = 0; i < today.length; i++) {
       hash = today.charCodeAt(i) + ((hash << 5) - hash);
     }
-    const index = Math.abs(hash) % allQuotes.length;
-    return allQuotes[index];
+    const index = Math.abs(hash) % quotes.length;
+    return quotes[index] ?? quotes[0]!;
   }, [today]);
 
   const handleMoodSelect = useCallback(async (idx: number) => {
@@ -181,19 +173,26 @@ export function HomeScreen() {
         <View style={styles.moodSection}>
           <Text style={styles.sectionLabel}>TODAY'S MOOD</Text>
           <View style={styles.moodRow}>
-            {MOOD_COLORS.map((color, i) => (
-              <TouchableOpacity
-                key={i}
-                style={[
-                  styles.moodNode,
-                  { backgroundColor: color },
-                  selectedMood === i && styles.moodNodeActive,
-                ]}
-                onPress={() => handleMoodSelect(i)}
-                accessibilityLabel={MOOD_LABELS[i]}
-                activeOpacity={0.8}
-              />
-            ))}
+            {MOOD_COLORS.map((color, i) => {
+              const isSelected = selectedMood === i;
+              return (
+                <TouchableOpacity
+                  key={i}
+                  style={[
+                    styles.moodNode,
+                    { backgroundColor: color },
+                    isSelected && styles.moodNodeActive,
+                  ]}
+                  onPress={() => handleMoodSelect(i)}
+                  accessibilityLabel={MOOD_LABELS[i]}
+                  activeOpacity={0.8}
+                >
+                  {isSelected && (
+                    <MaterialIcons name="check" size={20} color="#ffffff" />
+                  )}
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </View>
 
@@ -320,6 +319,8 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderWidth: 1.5,
     borderColor: 'transparent',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   moodNodeActive: {
     borderColor: COLORS.primary,

@@ -65,11 +65,11 @@ export function StorylineScreen() {
       setAllEntries(prev => cursor ? [...prev, ...page] : page);
       return page;
     },
-    staleTime: 15_000,
+    staleTime: 30_000,
     retry: false,
   });
 
-  const items = buildStorylineItems(allEntries);
+  const items = React.useMemo(() => buildStorylineItems(allEntries), [allEntries]);
 
   const renderItem = useCallback(({ item }: { item: StorylineItem }) => {
     if (item.type === 'year-header') {
@@ -142,8 +142,9 @@ export function StorylineScreen() {
                 </View>
               )}
 
-              {/* Text content (With padding) */}
+              {/* Text content area */}
               <View style={styles.cardTextContent}>
+                {/* Body or Quote */}
                 {isQuote && !hasImage ? (
                   <View style={styles.quoteBlock}>
                     <Text style={styles.quoteIcon}>"</Text>
@@ -176,6 +177,25 @@ export function StorylineScreen() {
 
   const getItemType = useCallback((item: StorylineItem) => item.type, []);
 
+  const renderEmpty = useCallback(() => {
+    if (isLoading) return null;
+    return (
+      <View style={styles.empty}>
+        <Text style={styles.emptyTitle}>Your story starts here.</Text>
+        <Text style={styles.emptyBody}>
+          Begin writing your first memory. Every entry is encrypted and private.
+        </Text>
+        <TouchableOpacity
+          style={styles.emptyBtn}
+          onPress={() => nav.navigate('EntryEditor', { date: today })}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.emptyBtnText}>Write your first entry</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }, [isLoading, nav, today]);
+
   return (
     <SafeAreaView style={styles.safe}>
       {/* Top bar */}
@@ -183,38 +203,21 @@ export function StorylineScreen() {
         <Text style={styles.appName}>KISEKI</Text>
       </View>
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {allEntries.length === 0 && !isLoading ? (
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>Your story starts here.</Text>
-            <Text style={styles.emptyBody}>
-              Begin writing your first memory. Every entry is encrypted and private.
-            </Text>
-            <TouchableOpacity
-              style={styles.emptyBtn}
-              onPress={() => nav.navigate('EntryEditor', { date: today })}
-            >
-              <Text style={styles.emptyBtnText}>Write your first entry</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <FlashList
-            data={items}
-            renderItem={renderItem}
-            getItemType={getItemType}
-            scrollEnabled={false}
-            onEndReached={() => {
-              const last = allEntries[allEntries.length - 1];
-              if (last) setCursor(last.date);
-            }}
-            onEndReachedThreshold={0.3}
-          />
-        )}
-      </ScrollView>
+      <View style={styles.scroll}>
+        <FlashList
+          data={items}
+          renderItem={renderItem}
+          getItemType={getItemType}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={renderEmpty}
+          onEndReached={() => {
+            const last = allEntries[allEntries.length - 1];
+            if (last) setCursor(last.date);
+          }}
+          onEndReachedThreshold={0.3}
+        />
+      </View>
 
       {/* FAB */}
       <TouchableOpacity
