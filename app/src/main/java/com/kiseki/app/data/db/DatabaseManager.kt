@@ -41,7 +41,7 @@ class DatabaseManager(
         val database = SQLiteDatabase.openOrCreateDatabase(dbFile, keyHex, null, null)
 
         // Run essential PRAGMAs outside transactions
-        database.execSQL("PRAGMA journal_mode = WAL;")
+        database.rawQuery("PRAGMA journal_mode = WAL;", null).close()
         database.execSQL("PRAGMA foreign_keys = ON;")
 
         this.db = database
