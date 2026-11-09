@@ -1,61 +1,144 @@
-// src/presentation/screens/dayView/DayViewScreen.tsx
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, useFocusEffect, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { MainStackParamList } from '@app/navigation/MainNavigator';
 import { getJournalRepo, getDailySummaryRepo } from '@di/container';
 import { COLORS } from '@presentation/theme/colors';
-import { formatDate } from '@shared/utils/dateHelpers';
+import { formatDate, todayLocalDate } from '@shared/utils/dateHelpers';
 import type { MoodLevel } from '@domain/entities';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-import { DecryptedImage } from '@shared/components/DecryptedImage';
+import { DecryptedMedia } from '@shared/components/DecryptedMedia';
+import { useVault } from '@app/providers/VaultProvider';
+import { FONT_CONFIG } from '@shared/components/MarkdownView';
 
 const MOOD_LABELS: Record<MoodLevel, string> = { 1:'Awful', 2:'Bad', 3:'Neutral', 4:'Good', 5:'Excellent' };
 
 type Route = RouteProp<MainStackParamList, 'DayView'>;
 type Nav   = NativeStackNavigationProp<MainStackParamList>;
 
+function addDays(isoDate: string, days: number): string {
+  const parts = isoDate.split('-');
+  const y = Number(parts[0]);
+  const m = Number(parts[1]);
+  const d = Number(parts[2]);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().split('T')[0]!;
+}
+
 export function DayViewScreen() {
   const nav   = useNavigation<Nav>();
   const route = useRoute<Route>();
-  const { date } = route.params;
+  const { diaryFont } = useVault();
+  const fontDef = FONT_CONFIG[diaryFont] || FONT_CONFIG.sans;
+  const fontStyle = fontDef.fontFamily ? { fontFamily: fontDef.fontFamily } : null;
+
+  const initialDate = route.params.date;
+  const [currentDate, setCurrentDate] = useState(initialDate);
+  const today = todayLocalDate();
+  const queryClient = useQueryClient();
+
+  const canGoNext = currentDate < today;
+
+  const handlePrevDay = useCallback(() => {
+    setCurrentDate(d => addDays(d, -1));
+  }, []);
+
+  const handleNextDay = useCallback(() => {
+    if (canGoNext) {
+      setCurrentDate(d => addDays(d, 1));
+    }
+  }, [canGoNext]);
+
+  const handleJumpToday = useCallback(() => {
+    setCurrentDate(today);
+  }, [today]);
 
   const { data: entries = [] } = useQuery({
-    queryKey: ['dayEntries', date],
-    queryFn:  () => getJournalRepo().findByDate(date),
-    staleTime: 30_000,
+    queryKey: ['dayEntries', currentDate],
+    queryFn:  () => getJournalRepo().findByDate(currentDate),
+    staleTime: 10_000,
   });
 
   const { data: summary } = useQuery({
-    queryKey: ['daySummary', date],
-    queryFn:  () => getDailySummaryRepo().findByDate(date),
-    staleTime: 30_000,
+    queryKey: ['daySummary', currentDate],
+    queryFn:  () => getDailySummaryRepo().findByDate(currentDate),
+    staleTime: 10_000,
   });
 
+  useFocusEffect(
+    useCallback(() => {
+      queryClient.invalidateQueries({ queryKey: ['dayEntries', currentDate] });
+      queryClient.invalidateQueries({ queryKey: ['daySummary', currentDate] });
+    }, [queryClient, currentDate])
+  );
+
   const handleNewEntry = useCallback(() => {
-    nav.navigate('EntryEditor', { date });
-  }, [nav, date]);
+    nav.navigate('EntryEditor', { date: currentDate });
+  }, [nav, currentDate]);
 
   const handleEditEntry = useCallback((entryId: string) => {
-    nav.navigate('EntryEditor', { date, entryId });
-  }, [nav, date]);
+    nav.navigate('EntryEditor', { date: currentDate, entryId });
+  }, [nav, currentDate]);
 
   return (
     <SafeAreaView style={styles.safe}>
       {/* Header */}
       <View style={styles.header}>
-        {/* Clean chevron back button */}
-        <TouchableOpacity onPress={() => nav.goBack()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => nav.goBack()} style={styles.backBtn} activeOpacity={0.7}>
           <MaterialIcons name="chevron-left" size={28} color={COLORS.onSurface} />
         </TouchableOpacity>
-        <Text style={styles.dateText}>{formatDate(date)}</Text>
-        {/* Spacer to balance header */}
-        <View style={styles.headerSpacer} />
+
+        {/* Date Paging */}
+        <View style={styles.dateNavRow}>
+          <TouchableOpacity
+            onPress={handlePrevDay}
+            style={styles.navArrowBtn}
+            activeOpacity={0.7}
+            accessibilityLabel="Previous Day"
+          >
+            <MaterialIcons name="chevron-left" size={22} color={COLORS.outline} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={handleJumpToday}
+            activeOpacity={currentDate !== today ? 0.7 : 1}
+            style={styles.dateTitleContainer}
+          >
+            <Text style={styles.dateText}>{formatDate(currentDate)}</Text>
+            {currentDate === today && (
+              <View style={styles.todayPill}>
+                <Text style={styles.todayPillText}>TODAY</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={handleNextDay}
+            disabled={!canGoNext}
+            style={[styles.navArrowBtn, !canGoNext && styles.navArrowDisabled]}
+            activeOpacity={0.7}
+            accessibilityLabel="Next Day"
+          >
+            <MaterialIcons
+              name="chevron-right"
+              size={22}
+              color={canGoNext ? COLORS.outline : COLORS.outline + '30'}
+            />
+          </TouchableOpacity>
+        </View>
+
+        {currentDate !== today ? (
+          <TouchableOpacity onPress={handleJumpToday} style={styles.jumpTodayBtn} activeOpacity={0.7}>
+            <Text style={styles.jumpTodayText}>Today</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.headerSpacer} />
+        )}
       </View>
 
       {/* Mood badge */}
@@ -91,20 +174,62 @@ export function DayViewScreen() {
                 onPress={() => handleEditEntry(entry.id)}
                 activeOpacity={0.8}
               >
-                {entry.title && <Text style={styles.entryTitle}>{entry.title}</Text>}
-                <Text style={styles.entryBody} numberOfLines={5}>{entry.body}</Text>
-                
+                {entry.title && <Text style={[styles.entryTitle, fontStyle]}>{entry.title}</Text>}
+                <Text style={[styles.entryBody, fontStyle]} numberOfLines={5}>
+                  {entry.body.replace(/(?:\s*#[a-zA-Z0-9_-]+)+$/g, '').trim() || entry.body}
+                </Text>
+
+                {/* Attached media gallery */}
                 {entry.media && entry.media.length > 0 && (
-                  <ScrollView horizontal style={styles.mediaScroll} showsHorizontalScrollIndicator={false}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.cardMediaScroll}
+                    contentContainerStyle={styles.cardMediaContent}
+                  >
                     {entry.media.map(m => (
-                      <View key={m.id} style={styles.mediaWrapper}>
-                        <DecryptedImage fileName={m.fileName} mimeType={m.mimeType} style={styles.mediaPreview} />
-                      </View>
+                      <DecryptedMedia
+                        key={m.id}
+                        media={m}
+                        size={84}
+                      />
                     ))}
                   </ScrollView>
                 )}
 
-                <Text style={styles.entryMeta}>{entry.wordCount} words · {entry.entryType}</Text>
+                {(() => {
+                  const dbTags = (entry.tags || []).map(t => typeof t === 'string' ? t : t.name).filter(Boolean);
+                  const bodyHashtags = (entry.body.match(/(?:^|\s)#([a-zA-Z0-9_\u0080-\uFFFF-]+)/g) || [])
+                    .map(h => h.trim().replace(/^#/, ''))
+                    .filter(Boolean);
+                  const tagMap = new Map<string, string>();
+                  for (const t of [...dbTags, ...bodyHashtags]) {
+                    const clean = t.replace(/^#+/, '').trim();
+                    if (clean && !tagMap.has(clean.toLowerCase())) tagMap.set(clean.toLowerCase(), clean);
+                  }
+                  const resolvedTags = Array.from(tagMap.values());
+                  if (resolvedTags.length === 0) return null;
+                  return (
+                    <View style={styles.tagRow}>
+                      {resolvedTags.map((tagName, i) => (
+                        <TouchableOpacity
+                          key={i}
+                          style={styles.tag}
+                          onPress={() => nav.navigate('Tabs', { screen: 'Search', params: { tag: tagName } })}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={styles.tagText}>#{tagName.toLowerCase()}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  );
+                })()}
+                
+                <Text style={styles.entryMeta}>
+                  {entry.wordCount} words
+                  {entry.media?.length ? ` · 📷 ${entry.media.length}` : ''}
+                  {` · ${entry.entryType}`}
+                </Text>
               </TouchableOpacity>
             ))}
             {/* Add another entry button at bottom of list */}
@@ -138,15 +263,61 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 20,
   },
-  dateText:       {
+  dateNavRow:     {
+    flexDirection: 'row',
+    alignItems: 'center',
     flex: 1,
-    textAlign: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  navArrowBtn:    {
+    width: 32,
+    height: 32,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 16,
+  },
+  navArrowDisabled: {
+    opacity: 0.3,
+  },
+  dateTitleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 4,
+  },
+  dateText:       {
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.onSurface,
     letterSpacing: 0.2,
   },
-  headerSpacer:   { width: 40 }, // mirrors backBtn to center the title
+  todayPill:      {
+    backgroundColor: COLORS.surfaceContainerHigh,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 3,
+  },
+  todayPillText:  {
+    fontSize: 8,
+    fontWeight: '700',
+    color: COLORS.primary,
+    letterSpacing: 0.5,
+  },
+  jumpTodayBtn:   {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: COLORS.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '30',
+  },
+  jumpTodayText:  {
+    fontSize: 12,
+    color: COLORS.primary,
+    fontWeight: '500',
+  },
+  headerSpacer:   { width: 40 },
 
   // Mood badge
   moodBadge:      {
@@ -196,23 +367,6 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
   },
   
-  // Media in DayView
-  mediaScroll:      {
-    marginTop: 12,
-  },
-  mediaWrapper:     {
-    marginRight: 10,
-    borderRadius: 8,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant + '40',
-  },
-  mediaPreview:     {
-    width: 80,
-    height: 80,
-    resizeMode: 'cover',
-  },
-
   // Add more button
   addMoreBtn:     {
     flexDirection: 'row',
@@ -267,5 +421,27 @@ const styles = StyleSheet.create({
     color: COLORS.onPrimary,
     fontSize: 15,
     fontWeight: '600',
+  },
+  tagRow:         { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 10 },
+  tag:            {
+    backgroundColor: COLORS.surfaceContainer,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '30',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 9999,
+  },
+  tagText:        {
+    fontSize: 10,
+    fontWeight: '500',
+    color: COLORS.secondary,
+    letterSpacing: 0.5,
+  },
+  cardMediaScroll:{
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  cardMediaContent:{
+    paddingVertical: 2,
   },
 });

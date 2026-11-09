@@ -7,36 +7,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useVault } from '@app/providers/VaultProvider';
 import { COLORS } from '@presentation/theme/colors';
-import type { SecurityLevel } from '@shared/constants/CryptoConstants';
-import { ARGON2_PRESETS, DEFAULT_SECURITY_LEVEL } from '@shared/constants/CryptoConstants';
-import { cryptoService } from '@di/container';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-
-const LEVELS: { key: SecurityLevel; label: string; description: string; icon: string }[] = [
-  { key: 'low',      label: 'Low',      icon: 'speed',          description: 'Fastest unlock (~100ms). Less brute-force resistance.' },
-  { key: 'standard', label: 'Standard', icon: 'shield',         description: 'Recommended. Balanced security and speed (~400ms).' },
-  { key: 'high',     label: 'High',     icon: 'security',       description: 'Maximum protection (~1s). Best for high-end devices.' },
-];
 
 export function CreateVaultScreen() {
   const { createVault } = useVault();
-  const [password, setPassword]         = useState('');
-  const [confirm, setConfirm]           = useState('');
-  const [level, setLevel]               = useState<SecurityLevel>(DEFAULT_SECURITY_LEVEL);
-  const [benchmarks, setBenchmarks]     = useState<Partial<Record<SecurityLevel, number>>>({});
-  const [benchmarking, setBenchmarking] = useState(false);
-  const [creating, setCreating]         = useState(false);
-  const [showPass, setShowPass]         = useState(false);
-
-  const runBenchmarks = useCallback(async () => {
-    setBenchmarking(true);
-    const results: Partial<Record<SecurityLevel, number>> = {};
-    for (const l of ['low', 'standard', 'high'] as SecurityLevel[]) {
-      results[l] = await cryptoService.benchmarkKdf(ARGON2_PRESETS[l]);
-    }
-    setBenchmarks(results);
-    setBenchmarking(false);
-  }, []);
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm]   = useState('');
+  const [creating, setCreating] = useState(false);
+  const [showPass, setShowPass] = useState(false);
 
   const handleCreate = useCallback(async () => {
     if (password.length < 8) {
@@ -49,12 +27,12 @@ export function CreateVaultScreen() {
     }
     setCreating(true);
     try {
-      await createVault({ password, securityLevel: level });
+      await createVault({ password });
     } catch (e) {
       Alert.alert('Error', String(e));
       setCreating(false);
     }
-  }, [password, confirm, level, createVault]);
+  }, [password, confirm, createVault]);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -78,18 +56,18 @@ export function CreateVaultScreen() {
         <View style={styles.section}>
           <Text style={styles.label}>VAULT PASSWORD</Text>
           <View style={styles.inputRow}>
-            <MaterialIcons name="key" size={18} color={COLORS.outline} style={styles.inputIcon} />
+            <MaterialIcons name="key" size={20} color={COLORS.outline} style={styles.inputIcon} />
             <TextInput
               style={styles.input}
-              placeholder="Enter a strong password"
-              placeholderTextColor={COLORS.outline + '80'}
+              placeholder="At least 8 characters"
+              placeholderTextColor={COLORS.outline}
               secureTextEntry={!showPass}
               value={password}
               onChangeText={setPassword}
               autoCapitalize="none"
               autoCorrect={false}
             />
-            <TouchableOpacity onPress={() => setShowPass(v => !v)} style={styles.eyeBtn}>
+            <TouchableOpacity onPress={() => setShowPass(!showPass)} style={styles.eyeBtn}>
               <MaterialIcons
                 name={showPass ? 'visibility-off' : 'visibility'}
                 size={20}
@@ -97,12 +75,17 @@ export function CreateVaultScreen() {
               />
             </TouchableOpacity>
           </View>
-          <View style={[styles.inputRow, { marginTop: 10 }]}>
-            <MaterialIcons name="check-circle-outline" size={18} color={COLORS.outline} style={styles.inputIcon} />
+        </View>
+
+        {/* Confirm password */}
+        <View style={styles.section}>
+          <Text style={styles.label}>CONFIRM PASSWORD</Text>
+          <View style={styles.inputRow}>
+            <MaterialIcons name="check" size={20} color={COLORS.outline} style={styles.inputIcon} />
             <TextInput
               style={styles.input}
-              placeholder="Confirm password"
-              placeholderTextColor={COLORS.outline + '80'}
+              placeholder="Re-enter your password"
+              placeholderTextColor={COLORS.outline}
               secureTextEntry={!showPass}
               value={confirm}
               onChangeText={setConfirm}
@@ -112,52 +95,12 @@ export function CreateVaultScreen() {
           </View>
         </View>
 
-        {/* Security Level */}
-        <View style={styles.section}>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>SECURITY LEVEL</Text>
-            <TouchableOpacity onPress={runBenchmarks} disabled={benchmarking} style={styles.benchBtn}>
-              {benchmarking
-                ? <ActivityIndicator size="small" color={COLORS.primary} />
-                : <>
-                    <MaterialIcons name="timer" size={14} color={COLORS.primary} />
-                    <Text style={styles.benchLink}>Benchmark</Text>
-                  </>}
-            </TouchableOpacity>
-          </View>
-          {LEVELS.map(l => (
-            <TouchableOpacity
-              key={l.key}
-              style={[styles.levelCard, level === l.key && styles.levelCardActive]}
-              onPress={() => setLevel(l.key)}
-              activeOpacity={0.8}
-            >
-              <View style={styles.levelRow}>
-                <View style={styles.levelLeft}>
-                  <MaterialIcons
-                    name={l.icon as any}
-                    size={20}
-                    color={level === l.key ? COLORS.primary : COLORS.outline}
-                  />
-                  <Text style={[styles.levelLabel, level === l.key && styles.levelLabelActive]}>
-                    {l.label}
-                  </Text>
-                </View>
-                <View style={styles.levelRight}>
-                  {benchmarks[l.key] != null && (
-                    <Text style={styles.benchTime}>{benchmarks[l.key]}ms</Text>
-                  )}
-                  {level === l.key && (
-                    <MaterialIcons name="radio-button-checked" size={18} color={COLORS.primary} />
-                  )}
-                  {level !== l.key && (
-                    <MaterialIcons name="radio-button-unchecked" size={18} color={COLORS.outline} />
-                  )}
-                </View>
-              </View>
-              <Text style={styles.levelDesc}>{l.description}</Text>
-            </TouchableOpacity>
-          ))}
+        {/* Security Info */}
+        <View style={styles.securityBadge}>
+          <MaterialIcons name="shield" size={18} color={COLORS.primary} />
+          <Text style={styles.securityBadgeText}>
+            Secured with AES-256 and Argon2id hardware key derivation
+          </Text>
         </View>
 
         {/* Warning */}
@@ -184,7 +127,7 @@ export function CreateVaultScreen() {
         </TouchableOpacity>
 
         <Text style={styles.footerNote}>
-          KISEKI · End-to-End Encrypted
+          Stored locally on your device
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -208,34 +151,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 20,
   },
-  title:             {
-    fontSize: 26,
-    fontWeight: '700',
-    color: COLORS.primary,
-    marginBottom: 8,
-    letterSpacing: -0.5,
-  },
-  subtitle:          {
-    fontSize: 14,
-    color: COLORS.onSurfaceVariant,
-    textAlign: 'center',
-    lineHeight: 22,
-  },
+  title:             { fontSize: 24, fontWeight: '700', color: COLORS.onBackground, marginBottom: 8 },
+  subtitle:          { fontSize: 14, color: COLORS.outline, textAlign: 'center', lineHeight: 20 },
 
-  // Form
-  section:           { marginBottom: 28 },
+  // Section
+  section:           { marginBottom: 20 },
   label:             {
     fontSize: 11,
-    fontWeight: '500',
+    fontWeight: '600',
     color: COLORS.outline,
-    letterSpacing: 2,
-    marginBottom: 12,
-  },
-  labelRow:          {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
+    letterSpacing: 1.5,
+    marginBottom: 8,
   },
   inputRow:          {
     flexDirection: 'row',
@@ -256,39 +182,23 @@ const styles = StyleSheet.create({
   },
   eyeBtn:            { padding: 6 },
 
-  // Benchmark
-  benchBtn:          { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  benchLink:         { fontSize: 13, color: COLORS.primary, fontWeight: '500' },
-
-  // Security levels
-  levelCard:         {
+  // Security badge
+  securityBadge:     {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     backgroundColor: COLORS.surfaceContainerLow,
     borderRadius: 8,
-    padding: 16,
-    marginBottom: 10,
+    padding: 14,
+    marginBottom: 20,
     borderWidth: 1,
-    borderColor: COLORS.outlineVariant + '30',
+    borderColor: COLORS.outlineVariant + '25',
   },
-  levelCardActive:   {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.surfaceContainer,
-  },
-  levelRow:          {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  levelLeft:         { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  levelRight:        { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  levelLabel:        { fontSize: 15, fontWeight: '600', color: COLORS.onSurfaceVariant },
-  levelLabelActive:  { color: COLORS.primary },
-  levelDesc:         { fontSize: 13, color: COLORS.outline, lineHeight: 18, marginLeft: 30 },
-  benchTime:         {
-    fontSize: 12,
-    color: COLORS.outline,
-    fontFamily: 'monospace',
-    fontWeight: '500',
+  securityBadgeText: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.onSurfaceVariant,
+    lineHeight: 18,
   },
 
   // Warning
@@ -309,7 +219,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 
-  // Create button — full width, very visible
+  // Create button
   createBtn:         {
     flexDirection: 'row',
     alignItems: 'center',
@@ -338,6 +248,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.outline,
     letterSpacing: 2,
-    fontWeight: '500',
+    textTransform: 'uppercase',
   },
 });

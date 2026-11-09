@@ -16,7 +16,5 @@ module.exports = {
         },
       },
     ],
-    // react-native-reanimated must be last
-    'react-native-reanimated/plugin',
   ],
 };

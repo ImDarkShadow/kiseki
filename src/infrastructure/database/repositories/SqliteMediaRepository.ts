@@ -1,6 +1,5 @@
 // src/infrastructure/database/repositories/SqliteMediaRepository.ts
 import type { DB } from '@op-engineering/op-sqlite';
-import type { IMediaRepository } from '@domain/repositories/IMediaRepository';
 import type { MediaAttachment, UUID } from '@domain/entities';
 
 interface MediaRow {
@@ -41,7 +40,7 @@ function rowToMedia(row: MediaRow): MediaAttachment {
   };
 }
 
-export class SqliteMediaRepository implements IMediaRepository {
+export class SqliteMediaRepository {
   constructor(private readonly db: DB) {}
 
   async findByEntryId(entryId: UUID): Promise<MediaAttachment[]> {
@@ -81,10 +80,21 @@ export class SqliteMediaRepository implements IMediaRepository {
          updatedAt = excluded.updatedAt,
          deletedAt = excluded.deletedAt`,
       [
-        media.id, media.entryId, media.mediaType, media.mimeType, media.fileName,
-        media.fileSizeBytes, media.originalSizeBytes, media.width ?? null, media.height ?? null,
-        media.durationMs ?? null, media.thumbnailId ?? null, media.sortOrder,
-        media.createdAt, media.updatedAt, media.deletedAt ?? null,
+        media.id,
+        media.entryId,
+        media.mediaType,
+        media.mimeType,
+        media.fileName,
+        media.fileSizeBytes,
+        media.originalSizeBytes,
+        media.width ?? null,
+        media.height ?? null,
+        media.durationMs ?? null,
+        media.thumbnailId ?? null,
+        media.sortOrder,
+        media.createdAt,
+        media.updatedAt,
+        media.deletedAt ?? null,
       ],
     );
   }
@@ -94,5 +104,9 @@ export class SqliteMediaRepository implements IMediaRepository {
       `UPDATE media SET deletedAt = ?, updatedAt = ? WHERE id = ?`,
       [deletedAt, deletedAt, id],
     );
+  }
+
+  async delete(id: UUID): Promise<void> {
+    await this.db.execute(`DELETE FROM media WHERE id = ?`, [id]);
   }
 }

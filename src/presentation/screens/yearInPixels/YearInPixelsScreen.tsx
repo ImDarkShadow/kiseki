@@ -5,13 +5,13 @@ import {
   ScrollView, Dimensions, Pressable, InteractionManager,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { MainStackParamList } from '@app/navigation/MainNavigator';
 import { getDailySummaryRepo } from '@di/container';
 import type { DayPixel } from '@domain/entities';
 import { COLORS } from '@presentation/theme/colors';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 
 const { width: SCREEN_W } = Dimensions.get('window');
@@ -45,6 +45,9 @@ const PixelCell = memo(function PixelCell({ date, color, onPress, size = CELL }:
       style={[styles.cell, { backgroundColor: color, width: size, height: size }]}
       onPress={() => onPress(date)}
       android_ripple={{ color: 'rgba(255,255,255,0.15)', borderless: false }}
+      accessibilityRole="button"
+      accessibilityLabel={`Journal entry for ${date}`}
+      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
     />
   );
 });
@@ -69,11 +72,18 @@ export function YearInPixelsScreen() {
     return () => task.cancel();
   }, []);
 
+  const queryClient = useQueryClient();
   const { data: pixelMap = new Map<string, DayPixel>() } = useQuery({
     queryKey: ['yearPixels', selectedYear],
     queryFn: () => getDailySummaryRepo().getYearPixelMap(selectedYear),
-    staleTime: 30_000,
+    staleTime: 10_000,
   });
+
+  useFocusEffect(
+    useCallback(() => {
+      queryClient.invalidateQueries({ queryKey: ['yearPixels', selectedYear] });
+    }, [queryClient, selectedYear])
+  );
 
   const handleDayPress = useCallback((date: string) => {
     nav.navigate('DayView', { date });
@@ -127,7 +137,7 @@ export function YearInPixelsScreen() {
         <View style={styles.titleSection}>
           <Text style={styles.title}>Year in Pixels</Text>
           <Text style={styles.subtitle}>
-            A digital archive of your emotional landscape.{'\n'}Every day is a pixel in the canvas of your life.
+            Reflect on the colors of your year, one day at a time.
           </Text>
         </View>
 

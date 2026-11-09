@@ -1,7 +1,8 @@
-// src/infrastructure/database/repositories/SqliteMoodRepository.ts
 import type { DB } from '@op-engineering/op-sqlite';
-import type { IMoodRepository } from '@domain/repositories/IMoodRepository';
-import type { MoodRecord, ISODate, UUID } from '@domain/entities';
+import type { MoodRecord, ISODate, UUID, MoodLevel } from '@domain/entities';
+import { MOOD_PALETTE } from '@domain/entities';
+import { generateId } from '@shared/utils/uuid';
+import { nowISO } from '@shared/utils/dateHelpers';
 
 interface MoodRow {
   id: string; date: string; mood: number; color: string;
@@ -17,8 +18,26 @@ function rowToMood(row: MoodRow): MoodRecord {
   };
 }
 
-export class SqliteMoodRepository implements IMoodRepository {
+export class SqliteMoodRepository {
   constructor(private readonly db: DB) {}
+
+  async setMood(date: ISODate, level: MoodLevel, note?: string): Promise<MoodRecord> {
+    const existing = await this.findByDate(date);
+    const now = nowISO();
+    const mood: MoodRecord = {
+      id: existing?.id ?? generateId(),
+      date,
+      mood: level,
+      color: MOOD_PALETTE[level],
+      note: note !== undefined ? note : (existing?.note ?? null),
+      entryId: existing?.entryId ?? null,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    await this.save(mood);
+    return mood;
+  }
 
   async findByDate(date: ISODate): Promise<MoodRecord | null> {
     const res = await this.db.execute(

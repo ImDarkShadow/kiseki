@@ -11,19 +11,20 @@ import { DayViewScreen }      from '@presentation/screens/dayView/DayViewScreen'
 import { EntryEditorScreen }  from '@presentation/screens/editor/EntryEditorScreen';
 import { COLORS } from '@presentation/theme/colors';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-
-export type MainStackParamList = {
-  Tabs: undefined;
-  DayView: { date: string };
-  EntryEditor: { date: string; entryId?: string };
-};
+import type { NavigatorScreenParams } from '@react-navigation/native';
 
 export type MainTabParamList = {
   Home:         undefined;
   Storyline:    undefined;
   YearInPixels: undefined;
-  Search:       undefined;
+  Search:       { tag?: string } | undefined;
   Settings:     undefined;
+};
+
+export type MainStackParamList = {
+  Tabs: NavigatorScreenParams<MainTabParamList> | undefined;
+  DayView: { date: string };
+  EntryEditor: { date: string; entryId?: string };
 };
 
 const Tab   = createBottomTabNavigator<MainTabParamList>();

@@ -1,21 +1,23 @@
 // src/presentation/screens/home/HomeScreen.tsx
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView,
   Image, Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { MainStackParamList } from '@app/navigation/MainNavigator';
-import { getJournalRepo, getDailySummaryRepo, getSetMoodUseCase, getMoodRepo } from '@di/container';
+import { getJournalRepo, getDailySummaryRepo, getMoodRepo } from '@di/container';
 import { COLORS } from '@presentation/theme/colors';
 import { todayLocalDate, formatDate } from '@shared/utils/dateHelpers';
-import type { JournalEntry } from '@domain/entities';
+import type { JournalEntry, MediaAttachment } from '@domain/entities';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-import { DecryptedImage } from '@shared/components/DecryptedImage';
 import quotes from '@shared/assets/quotes.json';
+import { useVault } from '@app/providers/VaultProvider';
+import { FONT_CONFIG } from '@shared/components/MarkdownView';
+import { DecryptedMedia } from '@shared/components/DecryptedMedia';
 
 type Nav = NativeStackNavigationProp<MainStackParamList>;
 
@@ -41,27 +43,183 @@ function formatEntryTime(createdAt: string | undefined): string {
   return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
 }
 
-// Memory card for entries with optional image
-function MemoryCard({
-  entry,
-  onPress,
-}: { entry: JournalEntry; onPress: () => void }) {
-  const hasImage = entry.media && entry.media.length > 0;
-  const firstMedia = hasImage ? entry.media![0] : null;
-  const tags: string[] = (entry as any).tags ?? [];
-  const timeStr = formatEntryTime((entry as any).createdAt);
+// Stacked Media component for entry card header
+const EntryMediaStack = React.memo(function EntryMediaStack({
+  media,
+  onPressCard,
+}: {
+  media: MediaAttachment[];
+  onPressCard: () => void;
+}) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const count = media.length;
+  const safeIndex = Math.min(activeIndex, Math.max(0, count - 1));
+  const currentMedia = media[safeIndex];
+
+  // Touch tracking for horizontal swipe
+  const touchStartX = useRef(0);
+
+  const handlePrev = useCallback((e?: any) => {
+    e?.stopPropagation?.();
+    setActiveIndex(prev => (prev > 0 ? prev - 1 : count - 1));
+  }, [count]);
+
+  const handleNext = useCallback((e?: any) => {
+    e?.stopPropagation?.();
+    setActiveIndex(prev => (prev < count - 1 ? prev + 1 : 0));
+  }, [count]);
+
+  if (count === 0 || !currentMedia) return null;
 
   return (
-    <TouchableOpacity style={styles.memCard} onPress={onPress} activeOpacity={0.8}>
-      {hasImage && firstMedia && (
-        <DecryptedImage
-          fileName={firstMedia.fileName}
-          mimeType={firstMedia.mimeType}
-          style={styles.memImage}
-          resizeMode="cover"
+    <View
+      style={styles.mediaStackContainer}
+      onTouchStart={e => {
+        touchStartX.current = e.nativeEvent.pageX;
+      }}
+      onTouchEnd={e => {
+        const dx = e.nativeEvent.pageX - touchStartX.current;
+        if (Math.abs(dx) > 40) {
+          if (dx < 0) {
+            handleNext();
+          } else {
+            handlePrev();
+          }
+        }
+      }}
+    >
+      {/* If more than 1 item, render physical card stack background layers */}
+      {count > 1 && (
+        <>
+          <View style={styles.stackBackdrop2} pointerEvents="none" />
+          <View style={styles.stackBackdrop1} pointerEvents="none" />
+        </>
+      )}
+
+      {/* Main Active Media */}
+      <View style={styles.mediaViewport}>
+        <DecryptedMedia
+          key={currentMedia.id}
+          media={currentMedia}
+          width="100%"
+          height={200}
+          style={styles.decryptedMediaStyle}
+          imageStyle={styles.decryptedMediaImage}
+        />
+
+        {/* Multi-item Badge and Navigation Controls */}
+        {count > 1 && (
+          <>
+            {/* Number of image badge */}
+            <View style={styles.mediaCountBadge}>
+              <MaterialIcons
+                name={currentMedia.mediaType === 'video' ? 'videocam' : 'photo-library'}
+                size={13}
+                color="#ffffff"
+                style={{ marginRight: 4 }}
+              />
+              <Text style={styles.mediaCountText}>
+                {safeIndex + 1} / {count}
+              </Text>
+            </View>
+
+            {/* Left Arrow Button */}
+            <TouchableOpacity
+              style={[styles.arrowButton, styles.arrowLeft]}
+              onPress={handlePrev}
+              activeOpacity={0.75}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityLabel="Previous image"
+            >
+              <MaterialIcons name="chevron-left" size={24} color="#ffffff" />
+            </TouchableOpacity>
+
+            {/* Right Arrow Button */}
+            <TouchableOpacity
+              style={[styles.arrowButton, styles.arrowRight]}
+              onPress={handleNext}
+              activeOpacity={0.75}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityLabel="Next image"
+            >
+              <MaterialIcons name="chevron-right" size={24} color="#ffffff" />
+            </TouchableOpacity>
+
+            {/* Pagination Dots */}
+            <View style={styles.paginationDotsRow} pointerEvents="none">
+              {media.map((_, idx) => (
+                <View
+                  key={idx}
+                  style={[
+                    styles.paginationDot,
+                    idx === safeIndex ? styles.paginationDotActive : styles.paginationDotInactive,
+                  ]}
+                />
+              ))}
+            </View>
+          </>
+        )}
+      </View>
+    </View>
+  );
+});
+
+// Memory card for entries
+const MemoryCard = React.memo(function MemoryCard({
+  entry,
+  onPress,
+  onTagPress,
+}: {
+  entry: JournalEntry;
+  onPress: () => void;
+  onTagPress?: (tag: string) => void;
+}) {
+  // Extract tags from relational entry.tags
+  const rawTags = entry.tags ?? [];
+  const dbTags: string[] = rawTags
+    .map(t => (typeof t === 'string' ? t : t?.name || ''))
+    .filter(Boolean);
+
+  // Also extract hashtags from body in case user wrote #tags in text
+  const bodyHashtags: string[] = (entry.body.match(/(?:^|\s)#([a-zA-Z0-9_\u0080-\uFFFF-]+)/g) || [])
+    .map(h => h.trim().replace(/^#/, ''))
+    .filter(Boolean);
+
+  // Combine and deduplicate
+  const tagMap = new Map<string, string>();
+  for (const t of [...dbTags, ...bodyHashtags]) {
+    const clean = t.replace(/^#+/, '').trim();
+    if (clean && !tagMap.has(clean.toLowerCase())) {
+      tagMap.set(clean.toLowerCase(), clean);
+    }
+  }
+  const tags = Array.from(tagMap.values());
+
+  const timeStr = formatEntryTime(entry.createdAt);
+  const displayBody = entry.body.replace(/(?:\s*#[a-zA-Z0-9_\u0080-\uFFFF-]+)+$/g, '').trim();
+  const { diaryFont } = useVault();
+  const fontDef = FONT_CONFIG[diaryFont] || FONT_CONFIG.sans;
+  const fontStyle = fontDef.fontFamily ? { fontFamily: fontDef.fontFamily } : null;
+
+  const mediaList = entry.media ?? [];
+  const hasMedia = mediaList.length > 0;
+
+  return (
+    <View style={styles.memCard}>
+      {/* Top Stacked Media if images/videos exist */}
+      {hasMedia && (
+        <EntryMediaStack
+          media={mediaList}
+          onPressCard={onPress}
         />
       )}
-      <View style={styles.memContent}>
+
+      {/* Card Content Touchable */}
+      <TouchableOpacity
+        style={styles.memContent}
+        onPress={onPress}
+        activeOpacity={0.8}
+      >
         {/* Date + time row */}
         <View style={styles.memMeta}>
           <Text style={styles.memDate}>{formatDate(entry.date)}</Text>
@@ -72,58 +230,87 @@ function MemoryCard({
             </>
           ) : null}
         </View>
+
         {/* Title */}
         {entry.title ? (
-          <Text style={styles.memTitle}>{entry.title}</Text>
+          <Text style={[styles.memTitle, fontStyle]}>{entry.title}</Text>
         ) : null}
+
         {/* Preview */}
-        <Text style={styles.memBody} numberOfLines={2}>{entry.body}</Text>
+        {displayBody || (!hasMedia && !entry.title) ? (
+          <Text style={[styles.memBody, fontStyle]} numberOfLines={2}>
+            {displayBody || entry.body || 'Untitled entry'}
+          </Text>
+        ) : null}
+
         {/* Tags */}
         {tags.length > 0 && (
           <View style={styles.tagRow}>
             {tags.map((t, i) => (
-              <View key={i} style={styles.tag}>
-                <Text style={styles.tagText}>{t.toUpperCase()}</Text>
-              </View>
+              <TouchableOpacity
+                key={i}
+                style={styles.tag}
+                onPress={() => onTagPress?.(t)}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.tagText}>#{t.toLowerCase()}</Text>
+              </TouchableOpacity>
             ))}
           </View>
         )}
-      </View>
-    </TouchableOpacity>
+      </TouchableOpacity>
+    </View>
   );
-}
+});
 
 export function HomeScreen() {
   const nav = useNavigation<Nav>();
   const today = todayLocalDate();
   const queryClient = useQueryClient();
-  const [selectedMood, setSelectedMood] = useState<number | null>(null);
 
-  // Load today's saved mood from DB on mount
-  useEffect(() => {
-    getMoodRepo().findByDate(today).then(m => {
-      if (m) setSelectedMood(m.mood - 1); // mood is 1-5, index is 0-4
-    });
-  }, [today]);
+  // Load today's saved mood reactively from DB
+  const { data: selectedMood = null } = useQuery<number | null>({
+    queryKey: ['homeTodayMood', today],
+    queryFn: async () => {
+      const m = await getMoodRepo().findByDate(today);
+      return m ? m.mood - 1 : null; // mood is 1-5, index is 0-4
+    },
+    staleTime: 10_000,
+  });
 
   // Recent entries (latest 5)
   const { data: recentEntries = [] } = useQuery<JournalEntry[]>({
     queryKey: ['homeRecent'],
     queryFn: () => getJournalRepo().findPage(null, 5),
-    staleTime: 30_000,
+    staleTime: 10_000,
     retry: false,
   });
 
-  // Total days with entries
-  const { data: totalDays = 0 } = useQuery<number>({
-    queryKey: ['homeTotalDays'],
-    queryFn: async () => {
-      const repo = getDailySummaryRepo();
-      return repo.countTotalDays();
-    },
-    staleTime: 60_000,
+  // Active unbroken streak and all-time longest streak
+  const { data: streakStats = { currentStreak: 0, longestStreak: 0 } } = useQuery({
+    queryKey: ['homeStreak', today],
+    queryFn: () => getDailySummaryRepo().getStreakStats(today),
+    staleTime: 10_000,
     retry: false,
   });
+
+  // Check if today already has an entry
+  const { data: todaySummary } = useQuery({
+    queryKey: ['homeTodaySummary', today],
+    queryFn: () => getDailySummaryRepo().findByDate(today),
+    staleTime: 10_000,
+  });
+  const writtenToday = (todaySummary?.entryCount ?? 0) > 0;
+
+  // Re-fetch all home data when screen gains focus (e.g. returning from editor)
+  useFocusEffect(
+    useCallback(() => {
+      queryClient.invalidateQueries({ queryKey: ['homeRecent'] });
+      queryClient.invalidateQueries({ queryKey: ['homeStreak', today] });
+      queryClient.invalidateQueries({ queryKey: ['homeTodaySummary', today] });
+      queryClient.invalidateQueries({ queryKey: ['homeTodayMood', today] });
+    }, [queryClient, today])
+  );
 
   // Curated daily quote (changes daily based on date hash)
   const quoteObj = React.useMemo(() => {
@@ -138,11 +325,12 @@ export function HomeScreen() {
   const handleMoodSelect = useCallback(async (idx: number) => {
     // 1 = awful, 2 = bad, 3 = neutral, 4 = good, 5 = excellent
     const moodLevel = (idx + 1) as 1 | 2 | 3 | 4 | 5;
-    setSelectedMood(idx);
     try {
-      await getSetMoodUseCase().execute({ date: today, mood: moodLevel });
-      // Refresh totalDays and pixel data after saving mood
-      queryClient.invalidateQueries({ queryKey: ['homeTotalDays'] });
+      await getMoodRepo().setMood(today, moodLevel);
+      await getDailySummaryRepo().refresh(today);
+      // Invalidate queries so mood and days reflect immediately
+      queryClient.invalidateQueries({ queryKey: ['homeTodayMood', today] });
+      queryClient.invalidateQueries({ queryKey: ['homeStreak', today] });
       queryClient.invalidateQueries({ queryKey: ['yearPixels'] });
     } catch (e) {
       console.error('Failed to save mood:', e);
@@ -151,6 +339,14 @@ export function HomeScreen() {
 
   const todayStr = formatFullDate(today);
   const greeting = getTodayGreeting();
+
+  const handleEntryPress = useCallback((entryDate: string) => {
+    nav.navigate('DayView', { date: entryDate });
+  }, [nav]);
+
+  const handleTagPress = useCallback((tag: string) => {
+    nav.navigate('Tabs', { screen: 'Search', params: { tag } });
+  }, [nav]);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -177,14 +373,15 @@ export function HomeScreen() {
               const isSelected = selectedMood === i;
               return (
                 <TouchableOpacity
-                  key={i}
+                  key={color}
                   style={[
                     styles.moodNode,
                     { backgroundColor: color },
                     isSelected && styles.moodNodeActive,
                   ]}
                   onPress={() => handleMoodSelect(i)}
-                  accessibilityLabel={MOOD_LABELS[i]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Mood: ${MOOD_LABELS[i]}${isSelected ? ', currently selected' : ''}`}
                   activeOpacity={0.8}
                 >
                   {isSelected && (
@@ -199,12 +396,30 @@ export function HomeScreen() {
         {/* Streak card */}
         <View style={styles.streakCard}>
           <View style={styles.streakLeft}>
-            <Text style={styles.streakNum}>{totalDays > 0 ? totalDays : '—'}</Text>
-            <Text style={styles.streakDaysLabel}>DAYS</Text>
+            <View style={styles.streakCountRow}>
+              <Text style={styles.streakNum}>{streakStats.currentStreak > 0 ? streakStats.currentStreak : '0'}</Text>
+              {streakStats.currentStreak > 0 && (
+                <MaterialIcons
+                  name="local-fire-department"
+                  size={20}
+                  color={writtenToday ? '#ff9800' : COLORS.outline}
+                  style={styles.fireIcon}
+                />
+              )}
+            </View>
+            <Text style={styles.streakDaysLabel}>
+              {streakStats.currentStreak === 1 ? 'DAY STREAK' : 'DAYS STREAK'}
+            </Text>
+            {writtenToday && (
+              <View style={styles.writtenBadge}>
+                <MaterialIcons name="check" size={10} color={COLORS.primary} />
+                <Text style={styles.writtenBadgeText}>LOGGED</Text>
+              </View>
+            )}
           </View>
           <View style={styles.streakDivider} />
           <View style={styles.streakRight}>
-            {totalDays > 1 ? (
+            {quoteObj && (
               <View style={styles.quoteContainer}>
                 <Text style={styles.quoteText}>
                   <Text style={styles.quoteSymbol}>“</Text>
@@ -215,14 +430,6 @@ export function HomeScreen() {
                   <Text style={styles.quoteAuthor}>— {quoteObj.author}</Text>
                 </View>
               </View>
-            ) : (
-              <View style={styles.quoteContainer}>
-                <Text style={[styles.quoteText, { fontStyle: 'normal', color: COLORS.onSurfaceVariant }]}>
-                  {totalDays === 1
-                    ? "You've taken the first step. Keep capturing your memories."
-                    : "Write your first entry to start your journey."}
-                </Text>
-              </View>
             )}
           </View>
         </View>
@@ -231,7 +438,7 @@ export function HomeScreen() {
         <View style={styles.recentSection}>
           <View style={styles.recentHeader}>
             <Text style={styles.sectionLabel}>RECENT MEMORIES</Text>
-            <TouchableOpacity onPress={() => nav.navigate('Tabs', { screen: 'Storyline' } as any)}>
+            <TouchableOpacity onPress={() => nav.navigate('Tabs', { screen: 'Storyline' })}>
               <Text style={styles.viewArchive}>View Archive</Text>
             </TouchableOpacity>
           </View>
@@ -240,7 +447,7 @@ export function HomeScreen() {
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>Your story starts here.</Text>
               <Text style={styles.emptyBody}>
-                Write your first memory. Every entry is encrypted and private.
+                Capture your thoughts, reflections, and moments.
               </Text>
               <TouchableOpacity
                 style={styles.emptyBtn}
@@ -254,7 +461,8 @@ export function HomeScreen() {
               <MemoryCard
                 key={entry.id}
                 entry={entry}
-                onPress={() => nav.navigate('DayView', { date: entry.date })}
+                onPress={() => handleEntryPress(entry.date)}
+                onTagPress={handleTagPress}
               />
             ))
           )}
@@ -350,6 +558,8 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   streakLeft: { alignItems: 'center', minWidth: 48 },
+  streakCountRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  fireIcon: { marginTop: -4 },
   streakNum: {
     fontSize: 36,
     fontWeight: '300',
@@ -361,8 +571,25 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '600',
     color: COLORS.outline,
-    letterSpacing: 3,
+    letterSpacing: 2,
     marginTop: 4,
+    textAlign: 'center',
+  },
+  writtenBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: COLORS.surfaceContainerHigh,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    marginTop: 6,
+  },
+  writtenBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: COLORS.primary,
+    letterSpacing: 1,
   },
   streakDivider: { width: 1, height: 50, backgroundColor: COLORS.outlineVariant + '40' },
   streakRight: { flex: 1, justifyContent: 'center' },
@@ -416,10 +643,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderRadius: 20,
   },
-  memImage: {
-    width: '100%',
-    height: 180,
-  },
   memContent: { padding: 20 },
   memMeta: {
     flexDirection: 'row',
@@ -466,6 +689,121 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: COLORS.outline,
     letterSpacing: 1,
+  },
+
+  // Media Stack Header for Memory Card
+  mediaStackContainer: {
+    width: '100%',
+    position: 'relative',
+    backgroundColor: '#0d0d0d',
+  },
+  stackBackdrop1: {
+    position: 'absolute',
+    bottom: -3,
+    left: 8,
+    right: 8,
+    height: 6,
+    backgroundColor: COLORS.surfaceContainerHighest,
+    borderBottomLeftRadius: 8,
+    borderBottomRightRadius: 8,
+    opacity: 0.6,
+    zIndex: 1,
+  },
+  stackBackdrop2: {
+    position: 'absolute',
+    bottom: -6,
+    left: 16,
+    right: 16,
+    height: 6,
+    backgroundColor: COLORS.surfaceContainer,
+    borderBottomLeftRadius: 8,
+    borderBottomRightRadius: 8,
+    opacity: 0.35,
+    zIndex: 0,
+  },
+  mediaViewport: {
+    width: '100%',
+    height: 200,
+    position: 'relative',
+    overflow: 'hidden',
+    zIndex: 2,
+    backgroundColor: '#121212',
+  },
+  decryptedMediaStyle: {
+    width: '100%',
+    height: 200,
+    marginRight: 0,
+    borderRadius: 0,
+    backgroundColor: '#141414',
+  },
+  decryptedMediaImage: {
+    width: '100%',
+    height: 200,
+    borderRadius: 0,
+  },
+  mediaCountBadge: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 15, 15, 0.78)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    zIndex: 10,
+  },
+  mediaCountText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#ffffff',
+    fontFamily: 'monospace',
+    letterSpacing: 0.5,
+  },
+  arrowButton: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -18,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(15, 15, 15, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    zIndex: 10,
+  },
+  arrowLeft: {
+    left: 10,
+  },
+  arrowRight: {
+    right: 10,
+  },
+  paginationDotsRow: {
+    position: 'absolute',
+    bottom: 8,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 4,
+    zIndex: 10,
+  },
+  paginationDot: {
+    height: 4,
+    borderRadius: 2,
+  },
+  paginationDotActive: {
+    width: 14,
+    backgroundColor: '#ffffff',
+  },
+  paginationDotInactive: {
+    width: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.45)',
   },
 
   // Empty state

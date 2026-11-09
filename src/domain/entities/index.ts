@@ -7,7 +7,7 @@ export type ISODate     = string; // "YYYY-MM-DD"
 export type ISODateTime = string; // ISO 8601 UTC
 
 export type MoodLevel = 1 | 2 | 3 | 4 | 5;
-export type EntryType = 'journal' | 'note' | 'memory';
+export type EntryType = 'journal' | 'note' | 'memory' | 'quote';
 export type MediaType  = 'photo' | 'video' | 'audio' | 'document';
 
 // ─── Base mixin (MVP) ────────────────────────────────────────────────────────

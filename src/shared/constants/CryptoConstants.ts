@@ -60,22 +60,8 @@ export const SESSION_LOCK_OPTIONS: Array<{ label: string; value: SessionLockMs }
 
 export const DEFAULT_SESSION_LOCK_MS: SessionLockMs = 300_000;
 
-// ─── HKDF — Media Key Derivation ─────────────────────────────────────────────
-export const HKDF_INFO_MEDIA = 'lifevault-media-v1' as const;
-export const HKDF_HASH = 'SHA-256' as const;
-export const HKDF_KEY_LENGTH = 32; // bytes
-
-// ─── AES-256-GCM — Media File Encryption ─────────────────────────────────────
-export const AES_GCM_KEY_LENGTH = 32;   // bytes
-export const AES_GCM_NONCE_LENGTH = 12; // bytes — random per file
-export const AES_GCM_TAG_LENGTH = 16;   // bytes — authentication tag
-
-// ─── Media File Format ────────────────────────────────────────────────────────
-export const MEDIA_MAGIC = new Uint8Array([0x4c, 0x56, 0x4d, 0x31]); // "LVM1"
-
 // ─── vault_settings Keys ─────────────────────────────────────────────────────
 export const SETTINGS_KEYS = {
   SECURITY_LEVEL: 'securityLevel',              // SecurityLevel
   SESSION_LOCK_TIMEOUT_MS: 'sessionLockTimeoutMs', // SessionLockMs
-  DEFAULT_MOOD_PALETTE: 'defaultMoodPalette',   // 'system' | 'custom'
 } as const;

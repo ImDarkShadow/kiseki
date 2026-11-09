@@ -1,29 +1,30 @@
 // src/presentation/screens/storyline/StorylineScreen.tsx
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useMemo } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView, Image,
+  View, Text, StyleSheet, TouchableOpacity, FlatList, ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { FlashList } from '@shopify/flash-list';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { MainStackParamList } from '@app/navigation/MainNavigator';
 import { getJournalRepo } from '@di/container';
 import type { JournalEntry, StorylineItem } from '@domain/entities';
 import { COLORS } from '@presentation/theme/colors';
-import { yearOf, monthOf, monthName, formatDate } from '@shared/utils/dateHelpers';
+import { yearOf, monthOf, monthName } from '@shared/utils/dateHelpers';
 import { todayLocalDate } from '@shared/utils/dateHelpers';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-import { DecryptedImage } from '@shared/components/DecryptedImage';
+import { DecryptedMedia } from '@shared/components/DecryptedMedia';
+import { useVault } from '@app/providers/VaultProvider';
+import { FONT_CONFIG } from '@shared/components/MarkdownView';
 
 const PAGE = 20;
 
 type Nav = NativeStackNavigationProp<MainStackParamList>;
 
 function formatEntryTimestamp(entry: JournalEntry): string {
-  const timeStr = (entry as any).createdAt
-    ? new Date((entry as any).createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+  const timeStr = entry.createdAt
+    ? new Date(entry.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
     : '';
   const d = new Date(entry.date + 'T00:00:00');
   const day = d.getDate();
@@ -37,7 +38,10 @@ function buildStorylineItems(entries: JournalEntry[]): StorylineItem[] {
   for (const entry of entries) {
     const y = yearOf(entry.date);
     const m = monthOf(entry.date);
-    if (y !== lastYear) { items.push({ type: 'year-header', year: Number(y) }); lastYear = y; }
+    if (y !== lastYear) {
+      items.push({ type: 'year-header', year: Number(y) });
+      lastYear = y;
+    }
     if (m !== lastMonth) {
       items.push({ type: 'month-header', year: Number(y), month: new Date(entry.date).getMonth() + 1 });
       lastMonth = m;
@@ -49,120 +53,204 @@ function buildStorylineItems(entries: JournalEntry[]): StorylineItem[] {
 
 // Detect entry type for special rendering
 function isQuoteEntry(entry: JournalEntry): boolean {
-  return (entry as any).entryType === 'quote' || entry.body.startsWith('"') || entry.body.startsWith('"');
+  return entry.entryType === 'quote' || entry.body.startsWith('"') || entry.body.startsWith('“');
 }
 
 export function StorylineScreen() {
   const nav   = useNavigation<Nav>();
   const today = todayLocalDate();
-  const [cursor, setCursor]       = useState<string | null>(null);
-  const [allEntries, setAllEntries] = useState<JournalEntry[]>([]);
+  const queryClient = useQueryClient();
+  const { diaryFont } = useVault();
+  const fontDef = FONT_CONFIG[diaryFont] || FONT_CONFIG.sans;
+  const fontStyle = fontDef.fontFamily ? { fontFamily: fontDef.fontFamily } : null;
 
-  const { isLoading } = useQuery({
-    queryKey: ['storyline', cursor],
-    queryFn: async () => {
-      const page = await getJournalRepo().findPage(cursor, PAGE);
-      setAllEntries(prev => cursor ? [...prev, ...page] : page);
-      return page;
+  const { data, isLoading, fetchNextPage, hasNextPage } = useInfiniteQuery({
+    queryKey: ['storyline'],
+    queryFn: ({ pageParam = null }: { pageParam: string | null }) =>
+      getJournalRepo().findPage(pageParam, PAGE),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage: JournalEntry[]) => {
+      if (!lastPage || lastPage.length < PAGE) return undefined;
+      return lastPage[lastPage.length - 1]?.date;
     },
-    staleTime: 30_000,
-    retry: false,
+    staleTime: 10_000,
   });
 
-  const items = React.useMemo(() => buildStorylineItems(allEntries), [allEntries]);
+  useFocusEffect(
+    useCallback(() => {
+      queryClient.invalidateQueries({ queryKey: ['storyline'] });
+    }, [queryClient])
+  );
+
+  const allEntries = useMemo(() => {
+    return data?.pages.flatMap(page => page) ?? [];
+  }, [data]);
+
+  const items = useMemo(() => buildStorylineItems(allEntries), [allEntries]);
+
+  // Identify the first (most recent) entry to render active white dot
+  const firstEntryId = useMemo(() => {
+    const first = items.find(i => i.type === 'entry');
+    return first && first.type === 'entry' ? first.entry.id : null;
+  }, [items]);
 
   const renderItem = useCallback(({ item }: { item: StorylineItem }) => {
     if (item.type === 'year-header') {
       return (
-        <View style={styles.rowWrapper}>
-          <View style={styles.timelineLeftColumn} />
+        <View style={styles.yearContainer}>
           <Text style={styles.yearHeader}>{item.year}</Text>
+          <View style={styles.yearDivider} />
         </View>
       );
     }
+
     if (item.type === 'month-header') {
-      const isCurrentMonth = item.year === new Date().getFullYear() && item.month === new Date().getMonth() + 1;
+      const isCurrentMonth =
+        item.year === new Date().getFullYear() && item.month === new Date().getMonth() + 1;
       return (
-        <View style={styles.rowWrapper}>
-          <View style={styles.timelineLeftColumn}>
-            {/* The line starts from here downwards */}
-            <View style={[styles.timelineLine, { top: 12 }]} />
+        <View style={styles.monthContainer}>
+          {/* Vertical line passing behind the month pill */}
+          <View style={styles.monthTimelineLine} />
+          <View
+            style={[
+              styles.monthPill,
+              isCurrentMonth ? styles.monthPillCurrent : styles.monthPillPast,
+            ]}
+          >
+            <Text
+              style={[
+                styles.monthPillText,
+                isCurrentMonth ? styles.monthPillTextCurrent : styles.monthPillTextPast,
+              ]}
+            >
+              {monthName(`${item.year}-${String(item.month).padStart(2, '0')}-01`).toUpperCase()}
+            </Text>
           </View>
-          <View style={styles.contentColumn}>
-            <View style={[styles.monthPill, isCurrentMonth ? styles.monthPillCurrent : styles.monthPillPast]}>
-              <Text style={[styles.monthPillText, isCurrentMonth ? styles.monthPillTextCurrent : styles.monthPillTextPast]}>
-                {monthName(`${item.year}-${String(item.month).padStart(2, '0')}-01`).toUpperCase()}
-              </Text>
-            </View>
-          </View>
+          <View style={styles.monthDividerLine} />
         </View>
       );
     }
+
     if (item.type === 'entry') {
       const { entry } = item;
-      const tags: string[] = (entry as any).tags ?? [];
-      const hasImage = entry.media && entry.media.length > 0;
-      const firstMedia = hasImage ? entry.media![0] : null;
+      const isFirstEntry = entry.id === firstEntryId;
+      const rawTags = entry.tags ?? [];
+      const dbTags: string[] = rawTags.map(t => (typeof t === 'string' ? t : t?.name || '')).filter(Boolean);
+      const bodyHashtags: string[] = (entry.body.match(/(?:^|\s)#([a-zA-Z0-9_\u0080-\uFFFF-]+)/g) || [])
+        .map(h => h.trim().replace(/^#/, ''))
+        .filter(Boolean);
+      const tagMap = new Map<string, string>();
+      for (const t of [...dbTags, ...bodyHashtags]) {
+        const clean = t.replace(/^#+/, '').trim();
+        if (clean && !tagMap.has(clean.toLowerCase())) tagMap.set(clean.toLowerCase(), clean);
+      }
+      const tags = Array.from(tagMap.values());
+      const cleanBody = entry.body.replace(/(?:\s*#[a-zA-Z0-9_\u0080-\uFFFF-]+)+$/g, '').trim();
       const isQuote = isQuoteEntry(entry);
       const timestampStr = formatEntryTimestamp(entry);
 
+      const hasMedia = entry.media && entry.media.length > 0;
+      const heroMedia = hasMedia ? entry.media![0] : null;
+      const extraMedia = hasMedia && entry.media!.length > 1 ? entry.media!.slice(1) : [];
+
+      const quoteCleanText = isQuote
+        ? cleanBody.replace(/^["“]\s*/, '').replace(/\s*["”]$/, '')
+        : '';
+
       return (
         <View style={styles.rowWrapper}>
-          {/* Timeline column */}
+          {/* Continuous Timeline Column */}
           <View style={styles.timelineLeftColumn}>
             <View style={styles.timelineLine} />
-            <View style={styles.timelineDot} />
+            <View style={styles.timelineDotWrapper}>
+              <View style={isFirstEntry ? styles.timelineDotActive : styles.timelineDot} />
+            </View>
           </View>
 
-          {/* Content column */}
+          {/* Content Column */}
           <View style={styles.contentColumn}>
-            {/* Timestamp OUTSIDE the card */}
-            <Text style={styles.entryTimestamp}>{timestampStr}</Text>
+            {/* Timestamp Header aligned with timeline dot */}
+            <View style={styles.timestampRow}>
+              <Text style={styles.entryTimestamp}>{timestampStr}</Text>
+            </View>
 
-            {/* Card */}
+            {/* Entry Card */}
             <TouchableOpacity
               style={styles.entryCard}
               onPress={() => nav.navigate('DayView', { date: entry.date })}
-              activeOpacity={0.75}
+              activeOpacity={0.8}
             >
-              {/* Image (No padding) */}
-              {hasImage && firstMedia && (
-                <View style={styles.imageWrap}>
-                  <DecryptedImage
-                    fileName={firstMedia.fileName}
-                    mimeType={firstMedia.mimeType}
-                    style={styles.entryImage}
-                    resizeMode="cover"
+              {/* Hero Banner for Media Entries */}
+              {heroMedia ? (
+                <View style={styles.heroContainer}>
+                  <DecryptedMedia
+                    media={heroMedia}
+                    width="100%"
+                    height={190}
+                    imageStyle={styles.heroImage}
                   />
                   {entry.title ? (
-                    <View style={styles.imageOverlay}>
-                      <Text style={styles.imageTitle}>{entry.title}</Text>
+                    <View style={styles.heroOverlay}>
+                      <Text style={[styles.heroTitle, fontStyle]}>
+                        {entry.title}
+                      </Text>
                     </View>
                   ) : null}
                 </View>
-              )}
+              ) : null}
 
-              {/* Text content area */}
+              {/* Padded Text Content */}
               <View style={styles.cardTextContent}>
+                {/* Title for non-media entries */}
+                {!heroMedia && entry.title ? (
+                  <Text style={[styles.entryTitle, fontStyle]}>{entry.title}</Text>
+                ) : null}
+
                 {/* Body or Quote */}
-                {isQuote && !hasImage ? (
+                {isQuote ? (
                   <View style={styles.quoteBlock}>
-                    <Text style={styles.quoteIcon}>"</Text>
-                    <Text style={styles.quoteText}>{entry.body}</Text>
+                    <Text style={styles.quoteIcon}>”</Text>
+                    <Text style={[styles.quoteText, fontStyle]}>
+                      "{quoteCleanText}"
+                    </Text>
                   </View>
-                ) : (
-                  <Text style={styles.entryBody} numberOfLines={hasImage ? 3 : 6}>
-                    {entry.body}
+                ) : cleanBody ? (
+                  <Text style={[styles.entryBody, fontStyle]} numberOfLines={6}>
+                    {cleanBody}
                   </Text>
+                ) : null}
+
+                {/* Additional Media Thumbnails if more than 1 */}
+                {extraMedia.length > 0 && (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.extraMediaScroll}
+                    contentContainerStyle={styles.extraMediaContent}
+                  >
+                    {extraMedia.map(m => (
+                      <DecryptedMedia
+                        key={m.id}
+                        media={m}
+                        size={74}
+                        style={styles.extraMediaThumb}
+                      />
+                    ))}
+                  </ScrollView>
                 )}
 
                 {/* Tags */}
                 {tags.length > 0 && (
                   <View style={styles.tagRow}>
                     {tags.map((t, i) => (
-                      <View key={i} style={styles.tag}>
+                      <TouchableOpacity
+                        key={i}
+                        style={styles.tag}
+                        onPress={() => nav.navigate('Tabs', { screen: 'Search', params: { tag: t } })}
+                        activeOpacity={0.7}
+                      >
                         <Text style={styles.tagText}>#{t}</Text>
-                      </View>
+                      </TouchableOpacity>
                     ))}
                   </View>
                 )}
@@ -173,9 +261,7 @@ export function StorylineScreen() {
       );
     }
     return null;
-  }, [nav]);
-
-  const getItemType = useCallback((item: StorylineItem) => item.type, []);
+  }, [nav, firstEntryId, fontStyle]);
 
   const renderEmpty = useCallback(() => {
     if (isLoading) return null;
@@ -183,7 +269,7 @@ export function StorylineScreen() {
       <View style={styles.empty}>
         <Text style={styles.emptyTitle}>Your story starts here.</Text>
         <Text style={styles.emptyBody}>
-          Begin writing your first memory. Every entry is encrypted and private.
+          Capture your thoughts, reflections, and moments.
         </Text>
         <TouchableOpacity
           style={styles.emptyBtn}
@@ -198,34 +284,38 @@ export function StorylineScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      {/* Top bar */}
+      {/* Top Bar */}
       <View style={styles.topBar}>
         <Text style={styles.appName}>KISEKI</Text>
       </View>
 
       <View style={styles.scroll}>
-        <FlashList
+        <FlatList
           data={items}
+          keyExtractor={(item, index) => item.type === 'entry' ? item.entry.id : `${item.type}-${index}`}
           renderItem={renderItem}
-          getItemType={getItemType}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={renderEmpty}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={true}
           onEndReached={() => {
-            const last = allEntries[allEntries.length - 1];
-            if (last) setCursor(last.date);
+            if (hasNextPage) fetchNextPage();
           }}
           onEndReachedThreshold={0.3}
         />
       </View>
 
-      {/* FAB */}
+      {/* Zen Floating Action Button */}
       <TouchableOpacity
         style={styles.fab}
         onPress={() => nav.navigate('EntryEditor', { date: today })}
         activeOpacity={0.8}
+        accessibilityLabel="New Entry"
       >
-        <MaterialIcons name="add" size={28} color={COLORS.onPrimary} />
+        <MaterialIcons name="add" size={28} color="#000000" />
       </TouchableOpacity>
     </SafeAreaView>
   );
@@ -244,59 +334,51 @@ const styles = StyleSheet.create({
   scroll:      { flex: 1 },
   scrollContent: { paddingHorizontal: 20, paddingBottom: 120 },
 
-  // Timeline Layout
-  rowWrapper: {
+  // Year Header & Divider
+  yearContainer: {
+    marginTop: 24,
+    marginBottom: 16,
+  },
+  yearHeader: {
+    fontSize: 32,
+    fontWeight: '700',
+    color: '#ffffff',
+    letterSpacing: -0.5,
+  },
+  yearDivider: {
+    height: 1,
+    backgroundColor: '#26262c',
+    marginTop: 14,
+  },
+
+  // Month Header Row with Line Extension
+  monthContainer: {
     flexDirection: 'row',
-  },
-  timelineLeftColumn: {
-    width: 24,
     alignItems: 'center',
-    marginRight: 16,
+    marginTop: 14,
+    marginBottom: 20,
+    position: 'relative',
   },
-  timelineLine: {
+  monthTimelineLine: {
     position: 'absolute',
+    left: 11.5,
     top: 0,
     bottom: 0,
     width: 1,
-    backgroundColor: COLORS.outlineVariant + '40', // Subtle dark grey line
+    backgroundColor: '#26262c',
+    zIndex: 1,
   },
-  timelineDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: COLORS.outlineVariant,
-    marginTop: 22, // align with the text block
+  monthPill: {
     zIndex: 2,
-  },
-  contentColumn: {
-    flex: 1,
-    paddingBottom: 24, // spacing between items
-  },
-
-  // Year header
-  yearHeader:  {
-    fontSize: 32,
-    fontWeight: '700',
-    color: COLORS.primary,
-    letterSpacing: -1,
-    marginTop: 24,
-    marginBottom: 24,
-  },
-
-  // Month pill
-  monthPill:   {
-    alignSelf: 'flex-start',
     borderRadius: 4,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginBottom: 8,
-    marginTop: 8,
+    paddingVertical: 5,
   },
   monthPillCurrent: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: '#ffffff',
   },
   monthPillPast: {
-    backgroundColor: COLORS.surfaceContainerHigh,
+    backgroundColor: '#262626',
   },
   monthPillText: {
     fontSize: 11,
@@ -304,105 +386,221 @@ const styles = StyleSheet.create({
     letterSpacing: 2,
   },
   monthPillTextCurrent: {
-    color: COLORS.onPrimary,
+    color: '#000000',
   },
   monthPillTextPast: {
-    color: COLORS.outline,
+    color: '#8e9192',
+  },
+  monthDividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#26262c',
+    marginLeft: 14,
+  },
+
+  // Timeline Layout
+  rowWrapper: {
+    flexDirection: 'row',
+  },
+  timelineLeftColumn: {
+    width: 24,
+    alignItems: 'center',
+    marginRight: 14,
+  },
+  timelineLine: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 1,
+    backgroundColor: '#26262c',
+  },
+  timelineDotWrapper: {
+    height: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 2,
+  },
+  timelineDotActive: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#ffffff',
+  },
+  timelineDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#52525b',
+  },
+  contentColumn: {
+    flex: 1,
+    paddingBottom: 8,
+  },
+
+  // Timestamp Header
+  timestampRow: {
+    height: 20,
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  entryTimestamp: {
+    fontSize: 12,
+    fontWeight: '400',
+    color: '#8e9192',
+    letterSpacing: 0.2,
   },
 
   // Entry Card
-  entryTimestamp: {
-    fontSize: 12,
-    color: COLORS.outline,
-    fontFamily: 'monospace',
-    marginBottom: 8,
-    marginTop: 16,
-  },
-  entryCard:   {
-    backgroundColor: COLORS.surfaceContainerLow,
+  entryCard: {
+    backgroundColor: '#161618',
     borderWidth: 1,
-    borderColor: COLORS.outlineVariant + '20',
-    borderRadius: 20,
+    borderColor: '#222226',
+    borderRadius: 16,
     overflow: 'hidden',
+    marginBottom: 28,
   },
-  cardTextContent: {
-    padding: 16,
+  heroContainer: {
+    width: '100%',
+    height: 200,
+    position: 'relative',
+    backgroundColor: '#1c1c1f',
   },
-  entryBody:   {
-    fontSize: 15,
-    color: COLORS.onSurface,
-    lineHeight: 24,
+  heroImage: {
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    borderRadius: 0,
   },
-
-  // Image in card
-  imageWrap:   { overflow: 'hidden' },
-  entryImage:  { width: '100%', height: 180 },
-  imageOverlay:{
+  heroOverlay: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    paddingHorizontal: 20,
+    paddingBottom: 14,
+    paddingTop: 20,
   },
-  imageTitle:  { fontSize: 16, fontWeight: '600', color: '#fff' },
+  heroTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#ffffff',
+    letterSpacing: -0.2,
+  },
+  cardTextContent: {
+    padding: 20,
+  },
+  entryTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#f4f4f5',
+    marginBottom: 8,
+    letterSpacing: -0.2,
+  },
+  entryBody: {
+    fontSize: 15,
+    color: '#e4e4e7',
+    lineHeight: 24,
+  },
 
   // Quote style
-  quoteBlock:  { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  quoteIcon:   { fontSize: 32, color: COLORS.outlineVariant, lineHeight: 36 },
-  quoteText:   {
+  quoteBlock: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  quoteIcon: {
+    fontSize: 28,
+    color: '#71717a',
+    lineHeight: 32,
+    marginTop: -2,
+  },
+  quoteText: {
     flex: 1,
     fontSize: 16,
     fontStyle: 'italic',
-    color: COLORS.onSurface,
+    color: '#e4e4e7',
     lineHeight: 26,
   },
 
-  // Tags
-  tagRow:      { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 12 },
-  tag:         {
-    backgroundColor: COLORS.surfaceContainer,
-    borderRadius: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+  // Extra Media Thumbnails
+  extraMediaScroll: {
+    marginTop: 12,
+    marginBottom: 4,
   },
-  tagText:     { fontSize: 11, color: COLORS.outline, fontFamily: 'monospace' },
+  extraMediaContent: {
+    gap: 8,
+  },
+  extraMediaThumb: {
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
 
-  // Empty
-  empty:       { paddingTop: 48, alignItems: 'flex-start' },
-  emptyTitle:  { fontSize: 20, fontWeight: '500', color: COLORS.primary, marginBottom: 12 },
-  emptyBody:   {
+  // Tags
+  tagRow: {
+    flexDirection: 'row',
+    gap: 8,
+    flexWrap: 'wrap',
+    marginTop: 16,
+  },
+  tag: {
+    backgroundColor: '#222227',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  tagText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#9ca3af',
+  },
+
+  // Empty state
+  empty: {
+    paddingTop: 48,
+    alignItems: 'flex-start',
+  },
+  emptyTitle: {
+    fontSize: 20,
+    fontWeight: '500',
+    color: COLORS.primary,
+    marginBottom: 12,
+  },
+  emptyBody: {
     fontSize: 15,
     color: COLORS.onSurfaceVariant,
     lineHeight: 22,
     marginBottom: 32,
     maxWidth: 280,
   },
-  emptyBtn:    {
+  emptyBtn: {
     borderWidth: 1,
     borderColor: COLORS.outlineVariant,
     borderRadius: 4,
     paddingHorizontal: 20,
     paddingVertical: 12,
   },
-  emptyBtnText: { fontSize: 14, color: COLORS.primary, fontWeight: '500', letterSpacing: 0.5 },
+  emptyBtnText: {
+    fontSize: 14,
+    color: COLORS.primary,
+    fontWeight: '500',
+    letterSpacing: 0.5,
+  },
 
-  // FAB
-  fab:         {
+  // Floating Action Button
+  fab: {
     position: 'absolute',
     bottom: 24,
     right: 20,
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: COLORS.primary,
+    backgroundColor: '#ffffff',
     justifyContent: 'center',
     alignItems: 'center',
     shadowColor: '#000',
-    shadowOpacity: 0.4,
+    shadowOpacity: 0.35,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
-    elevation: 10,
+    elevation: 8,
   },
 });

@@ -1,7 +1,7 @@
-// src/infrastructure/database/repositories/SqliteDailySummaryRepository.ts
 import type { DB } from '@op-engineering/op-sqlite';
-import type { IDailySummaryRepository } from '@domain/repositories/IDailySummaryRepository';
 import type { DailySummary, DayPixel, ISODate, MoodLevel, YearPixelMap } from '@domain/entities';
+
+import { calculateStreakStats, type StreakStats, type VaultStats } from '@shared/utils/streakHelper';
 
 interface SummaryRow {
   date: string; mood: number | null; color: string | null;
@@ -16,7 +16,7 @@ function rowToSummary(row: SummaryRow): DailySummary {
   };
 }
 
-export class SqliteDailySummaryRepository implements IDailySummaryRepository {
+export class SqliteDailySummaryRepository {
   constructor(private readonly db: DB) {}
 
   async findByDate(date: ISODate): Promise<DailySummary | null> {
@@ -83,5 +83,33 @@ export class SqliteDailySummaryRepository implements IDailySummaryRepository {
     );
     const row = res.rows?.[0] as any;
     return row?.count ?? 0;
+  }
+
+  async getStreakStats(referenceDate: string): Promise<StreakStats> {
+    const res = await this.db.execute(
+      `SELECT date FROM daily_summary WHERE entryCount > 0 ORDER BY date DESC`
+    );
+    const dates = ((res.rows ?? []) as unknown as Array<{ date: string }>).map(r => r.date);
+    return calculateStreakStats(dates, referenceDate);
+  }
+
+  async getVaultStats(referenceDate: string): Promise<VaultStats> {
+    const streak = await this.getStreakStats(referenceDate);
+    const res = await this.db.execute(
+      `SELECT 
+         COUNT(DISTINCT date) as totalDays,
+         COALESCE(SUM(entryCount), 0) as totalEntries,
+         COALESCE(SUM(wordCount), 0) as totalWords
+       FROM daily_summary 
+       WHERE entryCount > 0`
+    );
+    const row = res.rows?.[0] as any;
+    return {
+      currentStreak: streak.currentStreak,
+      longestStreak: streak.longestStreak,
+      totalDays: Number(row?.totalDays ?? 0),
+      totalEntries: Number(row?.totalEntries ?? 0),
+      totalWords: Number(row?.totalWords ?? 0),
+    };
   }
 }

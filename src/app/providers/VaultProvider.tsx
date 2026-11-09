@@ -12,12 +12,12 @@ import React, {
 import { AppState, type AppStateStatus } from 'react-native';
 import RNFS from 'react-native-fs';
 import {
-  vaultStorage, keychainService, unlockVaultUseCase, createVaultUseCase, dbManager,
+  vaultStorage, keychainService, vaultService, dbManager, resetRepositorySingletons,
 } from '@di/container';
-import type { CreateVaultInput } from '@domain/usecases/vault/CreateVaultUseCase';
+import { clearMediaMemoryCache, cleanDecryptedVideoCache } from '@shared/components/DecryptedMedia';
+import type { CreateVaultInput } from '@infra/vault/VaultService';
 import { DEFAULT_SESSION_LOCK_MS } from '@shared/constants/CryptoConstants';
-
-import { purgeMediaCache } from '@shared/utils/mediaCache';
+import type { EditorFontFamily } from '@shared/components/MarkdownView';
 
 // ─── 5-second debounce to avoid locking on brief interruptions (incoming call)
 const BACKGROUND_DEBOUNCE_MS = 5_000;
@@ -28,6 +28,8 @@ interface VaultContextValue {
   vaultExists: boolean | null; // null = checking
   sessionLockMs: number | null;
   setSessionLockMs: (ms: number | null) => void;
+  diaryFont: EditorFontFamily;
+  setDiaryFont: (font: EditorFontFamily) => void;
   unlock: (password: string) => Promise<void>;
   createVault: (input: CreateVaultInput) => Promise<void>;
   lock: () => void;
@@ -39,6 +41,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const [isUnlocked, setIsUnlocked]   = useState(false);
   const [vaultExists, setVaultExists] = useState<boolean | null>(null);
   const [sessionLockMsState, setSessionLockMsState] = useState<number | null>(DEFAULT_SESSION_LOCK_MS);
+  const [diaryFontState, setDiaryFontState] = useState<EditorFontFamily>('sans');
 
   const lockTimerRef      = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bgTimestampRef    = useRef<number | null>(null);
@@ -55,6 +58,9 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
           setSessionLockMsState(data.sessionLockMs);
           sessionLockMsRef.current = data.sessionLockMs;
         }
+        if (data.diaryFont !== undefined) {
+          setDiaryFontState(data.diaryFont);
+        }
       })
       .catch(() => { /* file doesn't exist yet, ignore */ });
   }, []);
@@ -62,14 +68,41 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const setSessionLockMs = useCallback((ms: number | null) => {
     setSessionLockMsState(ms);
     sessionLockMsRef.current = ms;
-    RNFS.writeFile(SETTINGS_PATH, JSON.stringify({ sessionLockMs: ms }), 'utf8').catch(console.error);
+    if (dbManager.isOpen()) {
+      dbManager.getDb().execute(
+        `INSERT OR REPLACE INTO vault_settings (key, value, updatedAt) VALUES ('sessionLockTimeoutMs', ?, datetime('now'))`,
+        [JSON.stringify(ms)],
+      ).catch(() => {});
+    }
+    RNFS.readFile(SETTINGS_PATH, 'utf8')
+      .then(json => JSON.parse(json))
+      .catch(() => ({}))
+      .then(data => RNFS.writeFile(SETTINGS_PATH, JSON.stringify({ ...data, sessionLockMs: ms }), 'utf8'))
+      .catch(console.error);
+  }, []);
+
+  const setDiaryFont = useCallback((font: EditorFontFamily) => {
+    setDiaryFontState(font);
+    if (dbManager.isOpen()) {
+      dbManager.getDb().execute(
+        `INSERT OR REPLACE INTO vault_settings (key, value, updatedAt) VALUES ('diaryFont', ?, datetime('now'))`,
+        [JSON.stringify(font)],
+      ).catch(() => {});
+    }
+    RNFS.readFile(SETTINGS_PATH, 'utf8')
+      .then(json => JSON.parse(json))
+      .catch(() => ({}))
+      .then(data => RNFS.writeFile(SETTINGS_PATH, JSON.stringify({ ...data, diaryFont: font }), 'utf8'))
+      .catch(console.error);
   }, []);
 
   const lock = useCallback(() => {
     if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
     keychainService.clearSession();
+    resetRepositorySingletons();
     dbManager.close();
-    purgeMediaCache().catch(() => {});
+    clearMediaMemoryCache();
+    cleanDecryptedVideoCache().catch(() => {});
     setIsUnlocked(false);
   }, []);
 
@@ -125,20 +158,43 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isUnlocked, startLockTimer, cancelLockTimer, lock]);
 
-  const unlock = useCallback(async (password: string) => {
-    await unlockVaultUseCase.execute(password);
-    setIsUnlocked(true);
+  const loadDbSettings = useCallback(async () => {
+    if (!dbManager.isOpen()) return;
+    try {
+      const res = await dbManager.getDb().execute('SELECT key, value FROM vault_settings');
+      const rows = (res.rows ?? []) as unknown as Array<{ key: string; value: string }>;
+      for (const row of rows) {
+        if (row.key === 'sessionLockTimeoutMs') {
+          const ms = JSON.parse(row.value);
+          setSessionLockMsState(ms);
+          sessionLockMsRef.current = ms;
+        } else if (row.key === 'diaryFont') {
+          const font = JSON.parse(row.value);
+          setDiaryFontState(font);
+        }
+      }
+    } catch {
+      // ignore
+    }
   }, []);
 
+  const unlock = useCallback(async (password: string) => {
+    await vaultService.unlockVault(password);
+    setIsUnlocked(true);
+    await loadDbSettings();
+  }, [loadDbSettings]);
+
   const createVault = useCallback(async (input: CreateVaultInput) => {
-    await createVaultUseCase.execute(input);
+    await vaultService.createVault(input);
     setIsUnlocked(true);
     setVaultExists(true);
-  }, []);
+    await loadDbSettings();
+  }, [loadDbSettings]);
 
   return (
     <VaultContext.Provider value={{ 
       isUnlocked, vaultExists, sessionLockMs: sessionLockMsState, setSessionLockMs, 
+      diaryFont: diaryFontState, setDiaryFont,
       unlock, createVault, lock 
     }}>
       {children}

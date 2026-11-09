@@ -4,9 +4,10 @@ import {
   ActivityIndicator, Animated, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { useVault } from '@app/providers/VaultProvider';
 import { COLORS } from '@presentation/theme/colors';
-import { WrongPasswordError } from '@domain/usecases/vault/UnlockVaultUseCase';
+import { WrongPasswordError } from '@infra/vault/VaultService';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 
 import { NativeCrypto, type BiometricStatus } from '@infra/crypto/NativeCryptoBridge';
@@ -51,27 +52,30 @@ export function UnlockVaultScreen() {
     }
   }, [unlock, shake]);
 
-  useEffect(() => {
-    let mounted = true;
-    async function checkBio() {
-      try {
-        const status = await NativeCrypto.canAuthenticate();
-        if (mounted) {
-          setBiometricStatus(status);
-          if (status.enabledInApp) {
-            // Auto prompt fingerprint when opening screen
-            setTimeout(() => {
-              if (mounted) triggerBiometricUnlock();
-            }, 300);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      async function checkBio() {
+        try {
+          const status = await NativeCrypto.canAuthenticate();
+          if (active) {
+            setBiometricStatus(status);
+            if (status.enabledInApp) {
+              setTimeout(() => {
+                if (active) triggerBiometricUnlock();
+              }, 300);
+            }
           }
+        } catch {
+          // ignore check error
         }
-      } catch (e) {
-        console.warn('Biometric check failed', e);
       }
-    }
-    checkBio();
-    return () => { mounted = false; };
-  }, [triggerBiometricUnlock]);
+      checkBio();
+      return () => {
+        active = false;
+      };
+    }, [triggerBiometricUnlock]),
+  );
 
   const handleUnlock = useCallback(async () => {
     if (!password) return;
@@ -121,7 +125,7 @@ export function UnlockVaultScreen() {
                 returnKeyType="done"
                 autoCapitalize="none"
                 autoCorrect={false}
-                autoFocus
+                autoFocus={!biometricStatus?.enabledInApp}
                 textAlign="center"
               />
             </Animated.View>
@@ -161,12 +165,8 @@ export function UnlockVaultScreen() {
 
           {/* Footer */}
           <View style={styles.footer}>
-            <View style={styles.footerBadgeRow}>
-              <MaterialIcons name="lock" size={11} color={COLORS.outline + '99'} />
-              <Text style={styles.footerBadge}>ENCRYPTED & PRIVATE</Text>
-            </View>
             <Text style={styles.footerSub}>
-              {'Access requires biometric verification\nor secondary key injection.'}
+              Stored locally on this device
             </Text>
           </View>
         </View>

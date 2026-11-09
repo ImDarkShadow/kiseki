@@ -14,6 +14,13 @@ export interface BiometricAuthResult {
   error?: string;
 }
 
+export interface PickedDocument {
+  canceled: boolean;
+  filePath?: string;
+  fileName?: string;
+  fileSizeBytes?: number;
+}
+
 export interface NativeCryptoInterface {
   encryptFile(
     sourceUri: string,
@@ -26,6 +33,23 @@ export interface NativeCryptoInterface {
     keyHex: string,
   ): Promise<string>; // Returns Base64 string
 
+  decryptFile(
+    sourcePath: string,
+    destPath: string,
+    keyHex: string,
+  ): Promise<{ fileSizeBytes: number }>;
+
+  viewFile(filePath: string, mimeType: string): Promise<boolean>;
+
+  argon2id(
+    password: string,
+    saltHex: string,
+    memoryCostKB: number,
+    timeCost: number,
+    parallelism: number,
+    outputLengthBytes: number,
+  ): Promise<string>; // Returns hex string
+
   pbkdf2(
     password: string,
     saltHex: string,
@@ -37,16 +61,34 @@ export interface NativeCryptoInterface {
   enableBiometric(password: string): Promise<{ success: boolean; canceled?: boolean; error?: string }>;
   authenticateWithBiometric(): Promise<BiometricAuthResult>;
   disableBiometric(): Promise<{ success: boolean }>;
+
+  pickDocument(mimeType?: string): Promise<PickedDocument>;
+  shareFile(filePath: string, mimeType: string, title: string): Promise<boolean>;
 }
 
 function getModule(): NativeCryptoInterface | undefined {
-  return NativeModules?.LifeVaultCrypto;
+  return NativeModules?.KisekiCrypto || NativeModules?.LifeVaultCrypto;
 }
 
 export const NativeCrypto = {
   isAvailable(): boolean {
     const mod = getModule();
     return Platform.OS === 'android' && !!mod && typeof mod.encryptFile === 'function';
+  },
+
+  async argon2id(
+    password: string,
+    saltHex: string,
+    memoryCostKB: number,
+    timeCost: number,
+    parallelism: number,
+    outputLengthBytes: number = 32,
+  ): Promise<string> {
+    const mod = getModule();
+    if (!mod || typeof mod.argon2id !== 'function') {
+      throw new Error('NativeCrypto.argon2id is not available on this platform.');
+    }
+    return mod.argon2id(password, saltHex, memoryCostKB, timeCost, parallelism, outputLengthBytes);
   },
 
   async encryptFile(
@@ -90,7 +132,12 @@ export const NativeCrypto = {
     if (!mod || typeof mod.canAuthenticate !== 'function') {
       return { isAvailable: false, isEnrolled: false, enabledInApp: false };
     }
-    return mod.canAuthenticate();
+    const res: any = await mod.canAuthenticate();
+    return {
+      isAvailable: Boolean(res?.isAvailable ?? res?.available),
+      isEnrolled: Boolean(res?.isEnrolled ?? res?.enrolled),
+      enabledInApp: Boolean(res?.enabledInApp ?? res?.enabled),
+    };
   },
 
   async enableBiometric(password: string): Promise<{ success: boolean; canceled?: boolean; error?: string }> {
@@ -115,5 +162,41 @@ export const NativeCrypto = {
       return { success: false };
     }
     return mod.disableBiometric();
+  },
+
+  async pickDocument(mimeType?: string): Promise<PickedDocument> {
+    const mod = getModule();
+    if (!mod || typeof mod.pickDocument !== 'function') {
+      throw new Error('Native file picker is not available on this platform.');
+    }
+    return mod.pickDocument(mimeType);
+  },
+
+  async shareFile(filePath: string, mimeType: string = '*/*', title: string = 'Export File'): Promise<boolean> {
+    const mod = getModule();
+    if (!mod || typeof mod.shareFile !== 'function') {
+      throw new Error('Native file sharing is not available on this platform.');
+    }
+    return mod.shareFile(filePath, mimeType, title);
+  },
+
+  async decryptFile(
+    sourcePath: string,
+    destPath: string,
+    keyHex: string,
+  ): Promise<{ fileSizeBytes: number }> {
+    const mod = getModule();
+    if (!mod || typeof mod.decryptFile !== 'function') {
+      throw new Error('Native file decryption is not available on this platform.');
+    }
+    return mod.decryptFile(sourcePath, destPath, keyHex);
+  },
+
+  async viewFile(filePath: string, mimeType: string = '*/*'): Promise<boolean> {
+    const mod = getModule();
+    if (!mod || typeof mod.viewFile !== 'function') {
+      throw new Error('Native file viewer is not available on this platform.');
+    }
+    return mod.viewFile(filePath, mimeType);
   },
 };
