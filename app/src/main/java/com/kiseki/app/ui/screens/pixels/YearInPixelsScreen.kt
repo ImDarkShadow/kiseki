@@ -3,7 +3,19 @@ package com.kiseki.app.ui.screens.pixels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,8 +23,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,9 +47,9 @@ import androidx.compose.ui.unit.sp
 import com.kiseki.app.domain.model.Constants
 import com.kiseki.app.domain.model.DayPixel
 import com.kiseki.app.domain.model.MoodLevel
-import com.kiseki.app.ui.theme.*
+import com.kiseki.app.ui.components.KisekiCard
+import com.kiseki.app.ui.components.KisekiSegmentedControl
 import com.kiseki.app.ui.viewmodel.VaultViewModel
-import com.kiseki.app.util.DateUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Calendar
@@ -59,7 +83,7 @@ fun YearInPixelsScreen(
     }
 
     Scaffold(
-        containerColor = AmoledBlack
+        containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -69,125 +93,110 @@ fun YearInPixelsScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
             // App Name Top Bar
-            Text(
-                text = "KISEKI",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = PureWhite,
-                    letterSpacing = 3.sp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "KISEKI · PIXELS",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 3.sp
+                    )
                 )
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
+            }
 
             // Title & Subtitle
             Text(
                 text = "Year in Pixels",
-                style = MaterialTheme.typography.headlineMedium.copy(
+                style = MaterialTheme.typography.headlineLarge.copy(
                     fontWeight = FontWeight.Bold,
-                    color = PureWhite
+                    color = MaterialTheme.colorScheme.onBackground
                 )
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Reflect on the colors of your year, one day at a time.",
-                style = MaterialTheme.typography.bodyMedium.copy(color = TextSecondary)
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // Year picker row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { selectedYear -= 1 }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "Previous Year",
-                        tint = PureWhite
-                    )
-                }
-
-                Text(
-                    text = selectedYear.toString(),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = PureWhite
-                    ),
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
-
-                IconButton(onClick = { selectedYear += 1 }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Next Year",
-                        tint = PureWhite
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // View Mode Switcher
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center
+            // Year picker pill
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.align(Alignment.CenterHorizontally)
             ) {
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(SurfaceDark)
-                        .padding(3.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (viewMode == PixelViewMode.MONTHLY) PureWhite else Color.Transparent)
-                            .clickable { viewMode = PixelViewMode.MONTHLY }
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    IconButton(
+                        onClick = { selectedYear -= 1 },
+                        modifier = Modifier.size(44.dp)
                     ) {
-                        Text(
-                            text = "Monthly",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = if (viewMode == PixelViewMode.MONTHLY) AmoledBlack else TextSecondary
-                            )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Previous Year",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (viewMode == PixelViewMode.CONTINUOUS) PureWhite else Color.Transparent)
-                            .clickable { viewMode = PixelViewMode.CONTINUOUS }
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+
+                    Text(
+                        text = selectedYear.toString(),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
+
+                    IconButton(
+                        onClick = { selectedYear += 1 },
+                        modifier = Modifier.size(44.dp)
                     ) {
-                        Text(
-                            text = "Continuous",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = if (viewMode == PixelViewMode.CONTINUOUS) AmoledBlack else TextSecondary
-                            )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Next Year",
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
             }
 
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // View Mode Switcher
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                KisekiSegmentedControl(
+                    options = listOf("Monthly", "Continuous"),
+                    selectedIndex = if (viewMode == PixelViewMode.MONTHLY) 0 else 1,
+                    onOptionSelected = { idx ->
+                        viewMode = if (idx == 0) PixelViewMode.MONTHLY else PixelViewMode.CONTINUOUS
+                    }
+                )
+            }
+
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Mood Legend
-            Surface(
-                color = SurfaceCard,
-                shape = RoundedCornerShape(12.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+            // Mood Legend Card
+            KisekiCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceAround,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -195,15 +204,16 @@ fun YearInPixelsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(8.dp)
+                                    .size(10.dp)
                                     .background(Constants.getMoodColorCompose(level), CircleShape)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = Constants.getMoodLabel(level).uppercase(),
+                                text = Constants.getMoodLabel(level),
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    color = TextMuted
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             )
                         }
@@ -220,7 +230,7 @@ fun YearInPixelsScreen(
                         .height(200.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Accent)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             } else {
                 if (viewMode == PixelViewMode.MONTHLY) {
@@ -249,6 +259,8 @@ private fun MonthlyPixelsView(
     pixelMap: Map<String, DayPixel>,
     onDayClick: (String) -> Unit
 ) {
+    val emptyCellColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -272,11 +284,11 @@ private fun MonthlyPixelsView(
                 Text(
                     text = MONTH_LABELS[monthIndex],
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
                     ),
-                    modifier = Modifier.width(36.dp)
+                    modifier = Modifier.width(38.dp)
                 )
 
                 Spacer(modifier = Modifier.width(4.dp))
@@ -293,16 +305,16 @@ private fun MonthlyPixelsView(
                             try {
                                 Color(android.graphics.Color.parseColor(pixel.color))
                             } catch (_: Exception) {
-                                SurfaceElevated
+                                emptyCellColor
                             }
                         } else {
-                            SurfaceDark
+                            emptyCellColor
                         }
 
                         Box(
                             modifier = Modifier
-                                .size(16.dp)
-                                .clip(RoundedCornerShape(3.dp))
+                                .size(17.dp)
+                                .clip(RoundedCornerShape(4.dp))
                                 .background(cellColor)
                                 .clickable { onDayClick(dateStr) }
                         )
@@ -319,7 +331,8 @@ private fun ContinuousPixelsView(
     pixelMap: Map<String, DayPixel>,
     onDayClick: (String) -> Unit
 ) {
-    // Generate all days of year in order
+    val emptyCellColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
+
     val allDays = remember(year) {
         val days = mutableListOf<String>()
         val cal = Calendar.getInstance().apply {
@@ -337,7 +350,6 @@ private fun ContinuousPixelsView(
         days
     }
 
-    // Grid layout with 19 columns
     val columns = 19
     val rows = (allDays.size + columns - 1) / columns
 
@@ -359,10 +371,10 @@ private fun ContinuousPixelsView(
                             try {
                                 Color(android.graphics.Color.parseColor(pixel.color))
                             } catch (_: Exception) {
-                                SurfaceElevated
+                                emptyCellColor
                             }
                         } else {
-                            SurfaceDark
+                            emptyCellColor
                         }
 
                         Box(

@@ -56,6 +56,18 @@ object Constants {
 
     const val DEFAULT_SESSION_LOCK_MS = 300_000L
 
+    // Theme Mode options
+    enum class ThemeMode(val id: String, val label: String) {
+        SYSTEM("system", "System Default"),
+        DARK("dark", "Dark Mode"),
+        LIGHT("light", "Light Mode");
+
+        companion object {
+            fun fromId(id: String?): ThemeMode =
+                entries.find { it.id.equals(id, ignoreCase = true) } ?: SYSTEM
+        }
+    }
+
     // Diary Font options
     enum class DiaryFont(val id: String, val label: String) {
         SANS("sans", "Sans-Serif"),

@@ -2,27 +2,53 @@ package com.kiseki.app.ui.screens.search
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kiseki.app.domain.model.SearchResult
-import com.kiseki.app.ui.theme.*
+import com.kiseki.app.ui.components.KisekiCard
+import com.kiseki.app.ui.components.KisekiEmptyState
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +113,7 @@ fun SearchScreen(
     }
 
     Scaffold(
-        containerColor = AmoledBlack
+        containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -96,34 +122,39 @@ fun SearchScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
             // Header
-            Text(
-                text = "KISEKI",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = PureWhite,
-                    letterSpacing = 3.sp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "KISEKI · SEARCH",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        letterSpacing = 3.sp
+                    )
                 )
-            )
+            }
 
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Search Bar Input
+            // Search Bar Input Container
             Surface(
-                color = SurfaceDark,
-                shape = RoundedCornerShape(14.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = "Search",
-                        tint = TextSecondary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
 
@@ -131,25 +162,27 @@ fun SearchScreen(
 
                     if (activeTag != null) {
                         Surface(
-                            color = Accent.copy(alpha = 0.2f),
-                            shape = RoundedCornerShape(12.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Accent)
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(12.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "#$activeTag",
-                                    style = MaterialTheme.typography.labelSmall.copy(color = PureWhite)
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Remove tag",
-                                    tint = PureWhite,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier
-                                        .size(14.dp)
+                                        .size(16.dp)
                                         .clickable { activeTag = null }
                                 )
                             }
@@ -164,7 +197,9 @@ fun SearchScreen(
                             placeholder = {
                                 Text(
                                     text = "Search thoughts, tags, memories...",
-                                    style = MaterialTheme.typography.bodyMedium.copy(color = TextMuted)
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.outline
+                                    )
                                 )
                             },
                             colors = TextFieldDefaults.colors(
@@ -172,8 +207,8 @@ fun SearchScreen(
                                 unfocusedContainerColor = Color.Transparent,
                                 focusedIndicatorColor = Color.Transparent,
                                 unfocusedIndicatorColor = Color.Transparent,
-                                focusedTextColor = PureWhite,
-                                unfocusedTextColor = PureWhite
+                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                             ),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -186,12 +221,12 @@ fun SearchScreen(
                                 query = ""
                                 activeTag = null
                             },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Clear",
-                                tint = TextSecondary,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -204,7 +239,10 @@ fun SearchScreen(
             // Multilingual note
             Text(
                 text = "Supports English, Bengali, Hindi & prefix matching (term*)",
-                style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 11.sp)
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = MaterialTheme.colorScheme.outline,
+                    fontSize = 11.sp
+                )
             )
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -216,20 +254,21 @@ fun SearchScreen(
                         .height(160.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Accent)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             } else if (activeTag == null && query.trim().length < 2) {
                 // Default View: Tags & Recent searches
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    contentPadding = PaddingValues(bottom = 80.dp)
                 ) {
                     if (allTags.isNotEmpty()) {
                         item {
                             Text(
                                 text = "TAGS IN VAULT",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = TextMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.sp
                                 )
@@ -250,7 +289,7 @@ fun SearchScreen(
                             Text(
                                 text = "RECENT SEARCHES",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = TextMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.sp
                                 )
@@ -265,19 +304,21 @@ fun SearchScreen(
                                         query = term
                                         activeTag = null
                                     }
-                                    .padding(vertical = 8.dp),
+                                    .padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.History,
                                     contentDescription = null,
-                                    tint = TextMuted,
-                                    modifier = Modifier.size(16.dp)
+                                    tint = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
                                     text = term,
-                                    style = MaterialTheme.typography.bodyMedium.copy(color = TextSecondary),
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -292,35 +333,29 @@ fun SearchScreen(
                         .padding(32.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "No matching memories",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                color = PureWhite,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Try searching for a different keyword or tapping a tag above.",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = TextMuted,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        )
-                    }
+                    KisekiEmptyState(
+                        title = "No matching memories",
+                        message = "Try searching for a different keyword or selecting a tag above.",
+                        actionText = "Clear search",
+                        onActionClick = {
+                            query = ""
+                            activeTag = null
+                        }
+                    )
                 }
             } else {
                 // Results list
                 Text(
                     text = "${searchResults.size} memories found",
-                    style = MaterialTheme.typography.labelSmall.copy(color = TextMuted),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 80.dp)
                 ) {
                     items(searchResults) { result ->
@@ -348,14 +383,16 @@ private fun OptInFlowRow(
     ) {
         tags.forEach { tag ->
             Surface(
-                color = SurfaceDark,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(16.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
                 modifier = Modifier.clickable { onTagClick(tag) }
             ) {
                 Text(
                     text = "#$tag",
-                    style = MaterialTheme.typography.labelSmall.copy(color = Accent),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium
+                    ),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
@@ -368,27 +405,23 @@ private fun SearchResultCard(
     result: SearchResult,
     onClick: () -> Unit
 ) {
-    Surface(
-        color = SurfaceCard,
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
+    KisekiCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.History,
                     contentDescription = null,
-                    tint = TextMuted,
+                    tint = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = DateUtils.formatLongDate(result.entry.date),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp
                     )
                 )
@@ -399,7 +432,7 @@ private fun SearchResultCard(
                 Text(
                     text = result.entry.title,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        color = PureWhite,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold
                     ),
                     maxLines = 1,
@@ -411,7 +444,7 @@ private fun SearchResultCard(
             Text(
                 text = result.snippet.replace(Regex("<[^>]+>"), ""),
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    color = TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     lineHeight = 18.sp
                 ),

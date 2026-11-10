@@ -1,7 +1,6 @@
 package com.kiseki.app.ui.screens.editor
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
@@ -9,11 +8,27 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,9 +37,43 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FormatBold
+import androidx.compose.material.icons.filled.FormatItalic
+import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.FormatStrikethrough
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Title
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,7 +81,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -41,19 +90,23 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.kiseki.app.data.crypto.CryptoEngine
-import com.kiseki.app.domain.model.*
+import com.kiseki.app.domain.model.Constants
+import com.kiseki.app.domain.model.MediaAttachment
+import com.kiseki.app.domain.model.MediaType
+import com.kiseki.app.domain.model.MoodLevel
 import com.kiseki.app.ui.components.DecryptedMediaThumbnail
+import com.kiseki.app.ui.components.KisekiSegmentedControl
 import com.kiseki.app.ui.components.MarkdownView
+import com.kiseki.app.ui.components.MoodSelectorRow
 import com.kiseki.app.ui.components.StackedMediaCarousel
-import com.kiseki.app.ui.theme.*
+import com.kiseki.app.ui.theme.getDiaryTextStyle
+import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.util.UUID
 
 private val SUGGESTED_TAGS = listOf("gratitude", "reflection", "memory", "idea", "daily", "growth", "life", "goals")
@@ -73,6 +126,7 @@ fun EntryEditorScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val diaryFont by viewModel.diaryFont.collectAsState()
+    val customFont = getFontFamily(diaryFont)
 
     var viewMode by remember { mutableStateOf(ViewMode.EDIT) }
     var title by remember { mutableStateOf("") }
@@ -320,7 +374,6 @@ fun EntryEditorScreen(
         isSaving = true
         coroutineScope.launch(Dispatchers.IO) {
             try {
-                // Delete attached media files
                 for (m in existingMedia) {
                     val f = File(viewModel.storage.mediaDir, m.fileName)
                     if (f.exists()) f.delete()
@@ -344,57 +397,30 @@ fun EntryEditorScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AmoledBlack),
+                .background(MaterialTheme.colorScheme.background),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(color = Accent)
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
         return
     }
 
     Scaffold(
-        containerColor = AmoledBlack,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
-                    // Segmented Edit / Preview control
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(SurfaceDark)
-                            .padding(3.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (viewMode == ViewMode.EDIT) PureWhite else Color.Transparent)
-                                .clickable { viewMode = ViewMode.EDIT }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Edit",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (viewMode == ViewMode.EDIT) AmoledBlack else TextSecondary
-                                )
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (viewMode == ViewMode.PREVIEW) PureWhite else Color.Transparent)
-                                .clickable { viewMode = ViewMode.PREVIEW }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "Preview",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (viewMode == ViewMode.PREVIEW) AmoledBlack else TextSecondary
-                                )
-                            )
-                        }
+                        KisekiSegmentedControl(
+                            options = listOf("Edit", "Preview"),
+                            selectedIndex = if (viewMode == ViewMode.EDIT) 0 else 1,
+                            onOptionSelected = { idx ->
+                                viewMode = if (idx == 0) ViewMode.EDIT else ViewMode.PREVIEW
+                            }
+                        )
                     }
                 },
                 navigationIcon = {
@@ -402,7 +428,7 @@ fun EntryEditorScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
-                            tint = PureWhite
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 },
@@ -412,7 +438,7 @@ fun EntryEditorScreen(
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "Delete",
-                                tint = Danger
+                                tint = MaterialTheme.colorScheme.error
                             )
                         }
                     }
@@ -423,116 +449,119 @@ fun EntryEditorScreen(
                         if (isSaving) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                color = PureWhite,
+                                color = MaterialTheme.colorScheme.primary,
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = "Save",
-                                tint = PureWhite
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = AmoledBlack
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         },
         bottomBar = {
             if (viewMode == ViewMode.EDIT) {
-                // Formatting toolbar
+                // Formatting toolbar that floats above soft keyboard
                 Surface(
-                    color = SurfaceDark,
-                    tonalElevation = 4.dp
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .navigationBarsPadding()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
                                 onClick = { showMediaSheet = true },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.AddPhotoAlternate,
                                     contentDescription = "Attach Media",
-                                    tint = Accent,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("**", "**", "bold") },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FormatBold,
                                     contentDescription = "Bold",
-                                    tint = PureWhite,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("*", "*", "italic") },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FormatItalic,
                                     contentDescription = "Italic",
-                                    tint = PureWhite,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("~~", "~~", "text") },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FormatStrikethrough,
                                     contentDescription = "Strikethrough",
-                                    tint = PureWhite,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("\n## ", "\n", "Heading") },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Title,
                                     contentDescription = "Heading",
-                                    tint = PureWhite,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("\n> ", "\n", "Quote") },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FormatQuote,
                                     contentDescription = "Quote",
-                                    tint = PureWhite,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("\n- ", "\n", "List item") },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
                                     contentDescription = "Bullet List",
-                                    tint = PureWhite,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -541,8 +570,10 @@ fun EntryEditorScreen(
                         val words = DateUtils.countWords(bodyValue.text)
                         Text(
                             text = "$words w",
-                            style = MaterialTheme.typography.labelSmall.copy(color = TextMuted),
-                            modifier = Modifier.padding(end = 8.dp)
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            modifier = Modifier.padding(end = 12.dp)
                         )
                     }
                 }
@@ -557,28 +588,31 @@ fun EntryEditorScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
                 if (title.isNotBlank()) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.headlineMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            color = PureWhite
+                            fontFamily = customFont,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
 
                 Text(
-                    text = "${DateUtils.formatLongDate(date)} • ${DateUtils.countWords(bodyValue.text)} words",
-                    style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
+                    text = "${DateUtils.formatLongDate(date)} · ${DateUtils.countWords(bodyValue.text)} words",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 )
 
                 if (selectedMood != null) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Surface(
-                        color = SurfaceDark,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Row(
@@ -593,7 +627,9 @@ fun EntryEditorScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Mood: ${Constants.getMoodLabel(selectedMood!!)}",
-                                style = MaterialTheme.typography.labelMedium.copy(color = PureWhite)
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                             )
                         }
                     }
@@ -607,12 +643,14 @@ fun EntryEditorScreen(
                     ) {
                         selectedTags.forEach { tag ->
                             Surface(
-                                color = SurfaceCard,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 shape = RoundedCornerShape(16.dp)
                             ) {
                                 Text(
                                     text = "#$tag",
-                                    style = MaterialTheme.typography.labelSmall.copy(color = Accent),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = MaterialTheme.colorScheme.primary
+                                    ),
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
@@ -641,9 +679,8 @@ fun EntryEditorScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .imePadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
                 // Date & word count header
                 val wc = DateUtils.countWords(bodyValue.text)
@@ -655,65 +692,38 @@ fun EntryEditorScreen(
                 ) {
                     Text(
                         text = DateUtils.formatLongDate(date),
-                        style = MaterialTheme.typography.labelMedium.copy(color = TextSecondary)
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     )
                     Text(
-                        text = "$wc words • $readTime min read",
-                        style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
+                        text = "$wc words · $readTime min read",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = MaterialTheme.colorScheme.outline
+                        )
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 // Mood selector row
                 Text(
                     text = "MOOD FOR TODAY",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 1.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    MoodLevel.entries.forEach { level ->
-                        val isSelected = selectedMood == level
-                        val moodColor = Constants.getMoodColorCompose(level)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    selectedMood = if (selectedMood == level) null else level
-                                }
-                                .padding(4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .then(
-                                        if (isSelected) Modifier.border(2.dp, PureWhite, CircleShape)
-                                        else Modifier
-                                    )
-                                    .padding(if (isSelected) 3.dp else 0.dp)
-                                    .background(moodColor, CircleShape)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = Constants.getMoodLabel(level),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    color = if (isSelected) PureWhite else TextMuted
-                                )
-                            )
-                        }
+                Spacer(modifier = Modifier.height(10.dp))
+                MoodSelectorRow(
+                    selectedMood = selectedMood,
+                    onMoodSelected = { level ->
+                        selectedMood = if (selectedMood == level) null else level
                     }
-                }
+                )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 // Tags Section
                 Row(
@@ -724,7 +734,7 @@ fun EntryEditorScreen(
                     Text(
                         text = "TAGS",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             letterSpacing = 1.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -732,13 +742,13 @@ fun EntryEditorScreen(
                     Text(
                         text = "+ Add Tag",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = Accent,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         ),
                         modifier = Modifier.clickable { showTagDialog = true }
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Active Tags & Suggestions
                 Row(
@@ -749,9 +759,8 @@ fun EntryEditorScreen(
                 ) {
                     selectedTags.forEach { tag ->
                         Surface(
-                            color = Accent.copy(alpha = 0.2f),
-                            shape = RoundedCornerShape(16.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Accent)
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(16.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -759,13 +768,15 @@ fun EntryEditorScreen(
                             ) {
                                 Text(
                                     text = "#$tag",
-                                    style = MaterialTheme.typography.labelSmall.copy(color = PureWhite)
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Remove tag",
-                                    tint = TextSecondary,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier
                                         .size(14.dp)
                                         .clickable {
@@ -778,18 +789,20 @@ fun EntryEditorScreen(
 
                     SUGGESTED_TAGS.filter { !selectedTags.contains(it) }.forEach { suggestion ->
                         Surface(
-                            color = SurfaceDark,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             shape = RoundedCornerShape(16.dp)
                         ) {
                             Text(
                                 text = "+ #$suggestion",
-                                style = MaterialTheme.typography.labelSmall.copy(color = TextMuted),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
                                 modifier = Modifier
                                     .clickable {
                                         selectedTags = selectedTags + suggestion
                                     }
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
+                                )
                         }
                     }
                 }
@@ -797,21 +810,21 @@ fun EntryEditorScreen(
                 // Media section if any
                 val activeExistingMedia = existingMedia.filter { !deletedMediaIds.contains(it.id) }
                 if (activeExistingMedia.isNotEmpty() || pendingUris.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
                     Text(
                         text = "ATTACHED MEDIA (${activeExistingMedia.size + pendingUris.size})",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             letterSpacing = 1.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         // Existing encrypted media
                         activeExistingMedia.forEach { media ->
@@ -822,14 +835,14 @@ fun EntryEditorScreen(
                                     storage = viewModel.storage,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                 )
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(4.dp)
-                                        .size(20.dp)
-                                        .background(AmoledBlack.copy(alpha = 0.8f), CircleShape)
+                                        .size(22.dp)
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape)
                                         .clickable {
                                             deletedMediaIds = deletedMediaIds + media.id
                                         },
@@ -838,7 +851,7 @@ fun EntryEditorScreen(
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Remove",
-                                        tint = Danger,
+                                        tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
@@ -854,15 +867,15 @@ fun EntryEditorScreen(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(SurfaceDark)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                 )
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .padding(4.dp)
-                                        .size(20.dp)
-                                        .background(AmoledBlack.copy(alpha = 0.8f), CircleShape)
+                                        .size(22.dp)
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape)
                                         .clickable {
                                             pendingUris = pendingUris.toMutableList().also { it.removeAt(index) }
                                         },
@@ -871,7 +884,7 @@ fun EntryEditorScreen(
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Remove",
-                                        tint = Danger,
+                                        tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
@@ -880,25 +893,27 @@ fun EntryEditorScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 // Title Input
                 BasicTextField(
                     value = title,
                     onValueChange = { title = it },
                     textStyle = MaterialTheme.typography.titleLarge.copy(
-                        color = PureWhite,
-                        fontWeight = FontWeight.Bold
+                        fontFamily = customFont,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     ),
-                    cursorBrush = SolidColor(PureWhite),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier.fillMaxWidth(),
                     decorationBox = { innerTextField ->
                         if (title.isEmpty()) {
                             Text(
                                 text = "Title (optional)",
                                 style = MaterialTheme.typography.titleLarge.copy(
-                                    color = TextMuted,
-                                    fontWeight = FontWeight.Bold
+                                    fontFamily = customFont,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.outline
                                 )
                             )
                         }
@@ -907,12 +922,15 @@ fun EntryEditorScreen(
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = SurfaceDark, thickness = 1.dp)
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    thickness = 1.dp
+                )
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Body Input
                 val textStyle = getDiaryTextStyle(diaryFont).copy(
-                    color = TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 16.sp,
                     lineHeight = 24.sp
                 )
@@ -921,7 +939,7 @@ fun EntryEditorScreen(
                     value = bodyValue,
                     onValueChange = { bodyValue = it },
                     textStyle = textStyle,
-                    cursorBrush = SolidColor(Accent),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 250.dp),
@@ -929,7 +947,7 @@ fun EntryEditorScreen(
                         if (bodyValue.text.isEmpty()) {
                             Text(
                                 text = "Write your thoughts... Markdown supported",
-                                style = textStyle.copy(color = TextMuted)
+                                style = textStyle.copy(color = MaterialTheme.colorScheme.outline)
                             )
                         }
                         innerTextField()
@@ -945,22 +963,21 @@ fun EntryEditorScreen(
     if (showDiscardDialog) {
         AlertDialog(
             onDismissRequest = { showDiscardDialog = false },
-            title = { Text("Discard Changes?", color = PureWhite) },
-            text = { Text("You have unsaved edits in this entry. Are you sure you want to discard them?", color = TextSecondary) },
+            title = { Text("Discard Changes?") },
+            text = { Text("You have unsaved edits in this entry. Are you sure you want to discard them?") },
             confirmButton = {
                 TextButton(onClick = {
                     showDiscardDialog = false
                     onNavigateBack()
                 }) {
-                    Text("Discard", color = Danger)
+                    Text("Discard", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDiscardDialog = false }) {
-                    Text("Keep Editing", color = PureWhite)
+                    Text("Keep Editing")
                 }
-            },
-            containerColor = SurfaceDark
+            }
         )
     }
 
@@ -968,22 +985,21 @@ fun EntryEditorScreen(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete Entry?", color = PureWhite) },
-            text = { Text("Are you sure you want to delete this memory? This cannot be undone.", color = TextSecondary) },
+            title = { Text("Delete Entry?") },
+            text = { Text("Are you sure you want to delete this memory? This cannot be undone.") },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteDialog = false
                     executeDelete()
                 }) {
-                    Text("Delete", color = Danger)
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteDialog = false }) {
-                    Text("Cancel", color = PureWhite)
+                    Text("Cancel")
                 }
-            },
-            containerColor = SurfaceDark
+            }
         )
     }
 
@@ -994,19 +1010,14 @@ fun EntryEditorScreen(
                 showTagDialog = false
                 newTagInput = ""
             },
-            title = { Text("Add Tag", color = PureWhite) },
+            title = { Text("Add Tag") },
             text = {
                 OutlinedTextField(
                     value = newTagInput,
                     onValueChange = { newTagInput = it.trim().replace("#", "") },
-                    placeholder = { Text("e.g. gratitude", color = TextMuted) },
+                    placeholder = { Text("e.g. gratitude") },
                     singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = PureWhite,
-                        unfocusedTextColor = PureWhite,
-                        focusedBorderColor = Accent,
-                        unfocusedBorderColor = SurfaceCard
-                    )
+                    shape = RoundedCornerShape(12.dp)
                 )
             },
             confirmButton = {
@@ -1018,7 +1029,7 @@ fun EntryEditorScreen(
                     newTagInput = ""
                     showTagDialog = false
                 }) {
-                    Text("Add", color = PureWhite)
+                    Text("Add")
                 }
             },
             dismissButton = {
@@ -1026,10 +1037,9 @@ fun EntryEditorScreen(
                     newTagInput = ""
                     showTagDialog = false
                 }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text("Cancel")
                 }
-            },
-            containerColor = SurfaceDark
+            }
         )
     }
 
@@ -1037,29 +1047,29 @@ fun EntryEditorScreen(
     if (showMediaSheet) {
         ModalBottomSheet(
             onDismissRequest = { showMediaSheet = false },
-            containerColor = SurfaceDark
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {
                 Text(
                     text = "Attach Media",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        color = PureWhite
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
                 ListItem(
-                    headlineContent = { Text("Choose from Gallery", color = PureWhite) },
+                    headlineContent = { Text("Choose from Gallery") },
                     leadingContent = {
                         Icon(
                             imageVector = Icons.Default.PhotoLibrary,
                             contentDescription = null,
-                            tint = PureWhite
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -1072,12 +1082,12 @@ fun EntryEditorScreen(
                 )
 
                 ListItem(
-                    headlineContent = { Text("Take Photo", color = PureWhite) },
+                    headlineContent = { Text("Take Photo") },
                     leadingContent = {
                         Icon(
                             imageVector = Icons.Default.CameraAlt,
                             contentDescription = null,
-                            tint = PureWhite
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -1094,12 +1104,12 @@ fun EntryEditorScreen(
                 )
 
                 ListItem(
-                    headlineContent = { Text("Record Video", color = PureWhite) },
+                    headlineContent = { Text("Record Video") },
                     leadingContent = {
                         Icon(
                             imageVector = Icons.Default.Videocam,
                             contentDescription = null,
-                            tint = PureWhite
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),

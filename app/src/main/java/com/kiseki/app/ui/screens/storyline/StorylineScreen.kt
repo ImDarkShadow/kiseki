@@ -3,7 +3,20 @@ package com.kiseki.app.ui.screens.storyline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -12,8 +25,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FormatQuote
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,9 +52,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kiseki.app.domain.model.*
+import com.kiseki.app.domain.model.Constants
+import com.kiseki.app.domain.model.EntryType
+import com.kiseki.app.domain.model.JournalEntry
+import com.kiseki.app.domain.model.StorylineItem
 import com.kiseki.app.ui.components.DecryptedMediaThumbnail
-import com.kiseki.app.ui.theme.*
+import com.kiseki.app.ui.components.KisekiCard
+import com.kiseki.app.ui.components.KisekiEmptyState
+import com.kiseki.app.ui.theme.getDiaryTextStyle
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
 import kotlinx.coroutines.Dispatchers
@@ -93,12 +125,12 @@ fun StorylineScreen(
     }
 
     Scaffold(
-        containerColor = AmoledBlack,
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { onNavigateToEditor(DateUtils.todayLocalDate(), null) },
-                containerColor = PureWhite,
-                contentColor = AmoledBlack,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 shape = CircleShape
             ) {
                 Icon(
@@ -118,23 +150,32 @@ fun StorylineScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "STORYLINE",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        color = PureWhite,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 2.sp
                     )
                 )
                 if (entries.isNotEmpty()) {
-                    Text(
-                        text = "${entries.size} memories",
-                        style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
-                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = "${entries.size} memories",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
 
@@ -143,7 +184,7 @@ fun StorylineScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Accent)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             } else if (entries.isEmpty()) {
                 Box(
@@ -152,23 +193,12 @@ fun StorylineScreen(
                         .padding(32.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "No memories yet",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                color = PureWhite,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Every day holds something worth remembering.\nTap + to write your first story.",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = TextMuted,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        )
-                    }
+                    KisekiEmptyState(
+                        title = "No memories yet",
+                        message = "Every day holds something worth remembering. Tap + to write your first story.",
+                        actionText = "Write a memory",
+                        onActionClick = { onNavigateToEditor(DateUtils.todayLocalDate(), null) }
+                    )
                 }
             } else {
                 LazyColumn(
@@ -213,12 +243,12 @@ private fun YearHeaderItem(year: Int) {
             text = year.toString(),
             style = MaterialTheme.typography.titleLarge.copy(
                 fontWeight = FontWeight.Bold,
-                color = PureWhite
+                color = MaterialTheme.colorScheme.onSurface
             )
         )
         Spacer(modifier = Modifier.width(16.dp))
         HorizontalDivider(
-            color = SurfaceDark,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
             thickness = 1.dp,
             modifier = Modifier.weight(1f)
         )
@@ -238,7 +268,7 @@ private fun MonthHeaderItem(year: Int, month: Int) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            color = if (isCurrent) PureWhite else SurfaceDark,
+            color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(12.dp)
         ) {
             Text(
@@ -246,14 +276,14 @@ private fun MonthHeaderItem(year: Int, month: Int) {
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
-                    color = if (isCurrent) AmoledBlack else TextMuted
+                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 ),
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
         HorizontalDivider(
-            color = SurfaceDark.copy(alpha = 0.5f),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
             thickness = 1.dp,
             modifier = Modifier.weight(1f)
         )
@@ -290,7 +320,7 @@ private fun StorylineEntryCard(
                 modifier = Modifier
                     .width(2.dp)
                     .fillMaxHeight()
-                    .background(BorderDark)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             )
 
             // Timeline dot
@@ -299,10 +329,13 @@ private fun StorylineEntryCard(
                     .padding(top = 18.dp)
                     .size(if (isFirstEntry) 12.dp else 8.dp)
                     .then(
-                        if (isFirstEntry) Modifier.border(2.dp, PureWhite, CircleShape)
+                        if (isFirstEntry) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
                         else Modifier
                     )
-                    .background(if (isFirstEntry) PureWhite else SurfaceElevated, CircleShape)
+                    .background(
+                        if (isFirstEntry) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        CircleShape
+                    )
             )
         }
 
@@ -316,20 +349,16 @@ private fun StorylineEntryCard(
             Text(
                 text = DateUtils.formatRelativeTime(entry.date),
                 style = MaterialTheme.typography.labelSmall.copy(
-                    color = TextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp
                 ),
                 modifier = Modifier.padding(bottom = 6.dp)
             )
 
-            // Card Container
-            Surface(
-                color = SurfaceCard,
-                shape = RoundedCornerShape(16.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onClick() }
+            // Card Container using KisekiCard
+            KisekiCard(
+                onClick = onClick,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
                     // Hero Media Banner if present
@@ -355,144 +384,144 @@ private fun StorylineEntryCard(
                                         .align(Alignment.BottomStart)
                                         .background(
                                             Brush.verticalGradient(
-                                                colors = listOf(Color.Transparent, AmoledBlack.copy(alpha = 0.85f))
+                                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))
                                             )
                                         )
-                                        .padding(12.dp)
+                                        .padding(16.dp)
                                 ) {
                                     Text(
                                         text = entry.title,
                                         style = MaterialTheme.typography.titleMedium.copy(
-                                            color = PureWhite,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Card Body Content
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        // Title (if no hero media overlay)
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        // Title if no media hero banner
                         if (heroMedia == null && !entry.title.isNullOrBlank()) {
                             Text(
                                 text = entry.title,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    color = PureWhite,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 ),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.padding(bottom = 8.dp)
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
                         }
 
-                        // Quote block or body text
-                        if (isQuote) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(SurfaceDark)
-                                    .padding(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FormatQuote,
-                                    contentDescription = null,
-                                    tint = Accent,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .padding(top = 2.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
+                        // Body preview
+                        val cleanBody = entry.body.replace(Regex("(?:\\s*#[a-zA-Z0-9_-]+)+$"), "").trim()
+                        if (cleanBody.isNotBlank()) {
+                            if (isQuote) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FormatQuote,
+                                        contentDescription = "Quote",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = cleanBody,
+                                        style = getDiaryTextStyle(diaryFont).copy(
+                                            fontStyle = FontStyle.Italic,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 15.sp,
+                                            lineHeight = 22.sp
+                                        ),
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
                                 Text(
-                                    text = entry.body.trim().trim('"', '“', '”'),
+                                    text = cleanBody,
                                     style = getDiaryTextStyle(diaryFont).copy(
-                                        color = TextPrimary,
-                                        fontStyle = FontStyle.Italic,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 14.sp,
                                         lineHeight = 20.sp
                                     ),
-                                    maxLines = 6,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        } else {
-                            Text(
-                                text = entry.body.trim(),
-                                style = getDiaryTextStyle(diaryFont).copy(
-                                    color = TextSecondary,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp
-                                ),
-                                maxLines = 5,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
 
-                        // Extra media thumbnails row if more than 1 media
+                        // Extra media strip if more than 1 image
                         if (extraMedia.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(10.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                extraMedia.take(4).forEach { media ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                extraMedia.take(3).forEach { extra ->
                                     DecryptedMediaThumbnail(
-                                        media = media,
+                                        media = extra,
                                         sessionKeyHolder = viewModel.sessionKeyHolder,
                                         storage = viewModel.storage,
                                         modifier = Modifier
-                                            .size(50.dp)
+                                            .size(48.dp)
                                             .clip(RoundedCornerShape(8.dp)),
                                         contentScale = ContentScale.Crop
                                     )
                                 }
-                                if (extraMedia.size > 4) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(50.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(SurfaceDark),
-                                        contentAlignment = Alignment.Center
+                                if (extraMedia.size > 3) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.size(48.dp)
                                     ) {
-                                        Text(
-                                            text = "+${extraMedia.size - 4}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = PureWhite,
-                                                fontWeight = FontWeight.Bold
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "+${extraMedia.size - 3}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontWeight = FontWeight.Bold
+                                                )
                                             )
-                                        )
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        // Tags Row
+                        // Tags & stats row
                         if (entry.tags.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(10.dp))
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                entry.tags.take(4).forEach { tag ->
+                                entry.tags.take(3).forEach { tag ->
                                     Surface(
-                                        color = SurfaceDark,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
                                         Text(
                                             text = "#${tag.name}",
                                             style = MaterialTheme.typography.labelSmall.copy(
-                                                color = Accent,
-                                                fontSize = 11.sp
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontSize = 10.sp
                                             ),
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
+                                Spacer(modifier = Modifier.weight(1f))
+                                val words = DateUtils.countWords(entry.body)
+                                Text(
+                                    text = "$words words",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = MaterialTheme.colorScheme.outline,
+                                        fontSize = 10.sp
+                                    )
+                                )
                             }
                         }
                     }

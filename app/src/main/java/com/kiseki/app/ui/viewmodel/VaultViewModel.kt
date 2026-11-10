@@ -62,6 +62,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val _diaryFont = MutableStateFlow(DiaryFont.SANS)
     val diaryFont: StateFlow<DiaryFont> = _diaryFont.asStateFlow()
 
+    private val _themeMode = MutableStateFlow(Constants.ThemeMode.SYSTEM)
+    val themeMode: StateFlow<Constants.ThemeMode> = _themeMode.asStateFlow()
+
     private val prefs = application.getSharedPreferences("kiseki_settings", Context.MODE_PRIVATE)
     private var backgroundTimestamp: Long? = null
 
@@ -79,6 +82,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadLocalSettings() {
         val fontStr = prefs.getString("diary_font", DiaryFont.SANS.id)
         _diaryFont.value = DiaryFont.fromId(fontStr)
+
+        val themeStr = prefs.getString("theme_mode", Constants.ThemeMode.SYSTEM.id)
+        _themeMode.value = Constants.ThemeMode.fromId(themeStr)
 
         val timeoutVal = if (prefs.contains("session_lock_timeout")) {
             val t = prefs.getLong("session_lock_timeout", Constants.DEFAULT_SESSION_LOCK_MS)
@@ -102,6 +108,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (_: Exception) {}
             }
         }
+    }
+
+    fun setThemeMode(mode: Constants.ThemeMode) {
+        _themeMode.value = mode
+        prefs.edit().putString("theme_mode", mode.id).apply()
     }
 
     fun setSessionLockTimeout(timeoutMs: Long?) {

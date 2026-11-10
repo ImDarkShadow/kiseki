@@ -1,22 +1,39 @@
 package com.kiseki.app.ui.navigation
 
-import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
-import androidx.navigation.compose.*
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.kiseki.app.ui.screens.auth.CreateVaultScreen
 import com.kiseki.app.ui.screens.auth.UnlockVaultScreen
@@ -26,7 +43,7 @@ import com.kiseki.app.ui.screens.home.HomeScreen
 import com.kiseki.app.ui.screens.pixels.YearInPixelsScreen
 import com.kiseki.app.ui.screens.search.SearchScreen
 import com.kiseki.app.ui.screens.settings.SettingsScreen
-import com.kiseki.app.ui.theme.*
+import com.kiseki.app.ui.screens.storyline.StorylineScreen
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 
 sealed class Screen(val route: String) {
@@ -73,10 +90,10 @@ fun AppNavigation(viewModel: VaultViewModel) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(AmoledBlack),
+                    .background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = Accent)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         }
         vaultExists == false -> {
@@ -108,13 +125,12 @@ private fun MainAppScaffold(viewModel: VaultViewModel) {
     )
 
     Scaffold(
-        containerColor = AmoledBlack,
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (isBottomBarVisible) {
                 NavigationBar(
-                    containerColor = SurfaceDark,
-                    tonalElevation = 8.dp,
-                    modifier = Modifier.clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 2.dp
                 ) {
                     BOTTOM_NAV_ITEMS.forEach { item ->
                         val isSelected = currentRoute?.startsWith(item.route) == true ||
@@ -133,21 +149,21 @@ private fun MainAppScaffold(viewModel: VaultViewModel) {
                             icon = {
                                 Icon(
                                     imageVector = item.icon,
-                                    contentDescription = item.label,
-                                    tint = if (isSelected) PureWhite else TextMuted
+                                    contentDescription = item.label
                                 )
                             },
                             label = {
                                 Text(
                                     text = item.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        color = if (isSelected) PureWhite else TextMuted
-                                    )
+                                    style = MaterialTheme.typography.labelSmall
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = SurfaceElevated
+                                selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         )
                     }
@@ -160,7 +176,11 @@ private fun MainAppScaffold(viewModel: VaultViewModel) {
             startDestination = Screen.Home.route,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(innerPadding),
+            enterTransition = { fadeIn(animationSpec = tween(220)) },
+            exitTransition = { fadeOut(animationSpec = tween(180)) },
+            popEnterTransition = { fadeIn(animationSpec = tween(220)) },
+            popExitTransition = { fadeOut(animationSpec = tween(180)) }
         ) {
             composable(Screen.Home.route) {
                 HomeScreen(
@@ -181,7 +201,7 @@ private fun MainAppScaffold(viewModel: VaultViewModel) {
             }
 
             composable(Screen.Storyline.route) {
-                com.kiseki.app.ui.screens.storyline.StorylineScreen(
+                StorylineScreen(
                     viewModel = viewModel,
                     onNavigateToDay = { date ->
                         navController.navigate(Screen.DayView.createRoute(date))

@@ -1,6 +1,5 @@
 package com.kiseki.app.ui.screens.settings
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -8,21 +7,52 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -31,12 +61,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
-import com.kiseki.app.data.backup.BackupMetadata
 import com.kiseki.app.data.crypto.BiometricLockManager
 import com.kiseki.app.data.crypto.BiometricStatus
 import com.kiseki.app.domain.model.Constants
+import com.kiseki.app.domain.model.Constants.ThemeMode
 import com.kiseki.app.domain.model.VaultStats
-import com.kiseki.app.ui.theme.*
+import com.kiseki.app.ui.components.KisekiCard
+import com.kiseki.app.ui.components.KisekiSectionHeader
+import com.kiseki.app.ui.theme.getDiaryTextStyle
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +85,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
+    val currentThemeMode by viewModel.themeMode.collectAsState()
     val currentFont by viewModel.diaryFont.collectAsState()
     val sessionTimeoutMs by viewModel.sessionLockMs.collectAsState()
 
@@ -60,6 +93,7 @@ fun SettingsScreen(
     var vaultStats by remember { mutableStateOf<VaultStats?>(null) }
 
     // Dialog state
+    var showThemeDialog by remember { mutableStateOf(false) }
     var showTimeoutDialog by remember { mutableStateOf(false) }
     var showFontDialog by remember { mutableStateOf(false) }
     var showLockConfirmDialog by remember { mutableStateOf(false) }
@@ -153,7 +187,6 @@ fun SettingsScreen(
                         if (inspect.isEncrypted) {
                             showImportPasswordDialog = true
                         } else {
-                            // Plain JSON or Markdown import directly
                             executeImport(tempFile, null)
                         }
                     }
@@ -167,7 +200,7 @@ fun SettingsScreen(
     }
 
     Scaffold(
-        containerColor = AmoledBlack
+        containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -177,146 +210,185 @@ fun SettingsScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
             // Header
-            Text(
-                text = "SETTINGS",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = PureWhite,
-                    letterSpacing = 2.sp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "SETTINGS",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        letterSpacing = 2.sp
+                    )
                 )
-            )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // APPEARANCE & THEME SECTION
+            KisekiSectionHeader(title = "APPEARANCE & THEME")
+            KisekiCard(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsItemRow(
+                        label = "App Theme",
+                        value = currentThemeMode.label,
+                        icon = Icons.Default.DarkMode,
+                        onClick = { showThemeDialog = true }
+                    )
+                    SettingsDivider()
+                    SettingsItemRow(
+                        label = "Diary Font",
+                        value = currentFont.label,
+                        icon = Icons.Default.FontDownload,
+                        onClick = { showFontDialog = true }
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
             // SECURITY SECTION
-            SettingsSectionHeader(title = "SECURITY")
-
-            SettingsRow(
-                label = "Fingerprint / TEE Lock",
-                value = when {
-                    biometricStatus == null -> "Checking..."
-                    !biometricStatus!!.isAvailable -> "Not Available"
-                    !biometricStatus!!.isEnrolled -> "Not Enrolled"
-                    biometricStatus!!.enabledInApp -> "Enabled (TEE)"
-                    else -> "Disabled"
-                },
-                onClick = {
-                    val status = biometricStatus ?: return@SettingsRow
-                    if (!status.isAvailable) {
-                        Toast.makeText(context, "Biometric hardware is not available on this device", Toast.LENGTH_SHORT).show()
-                        return@SettingsRow
-                    }
-                    if (!status.isEnrolled) {
-                        Toast.makeText(context, "Please enroll a fingerprint in Android Settings", Toast.LENGTH_SHORT).show()
-                        return@SettingsRow
-                    }
-                    if (status.enabledInApp) {
-                        // Disable biometric
-                        BiometricLockManager.disableBiometric(context)
-                        biometricStatus = BiometricLockManager.canAuthenticate(context)
-                        Toast.makeText(context, "Fingerprint lock disabled", Toast.LENGTH_SHORT).show()
-                    } else {
-                        // Open password confirmation to enable
-                        bioPasswordInput = ""
-                        bioError = null
-                        showBioPasswordDialog = true
-                    }
+            KisekiSectionHeader(title = "SECURITY")
+            KisekiCard(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsItemRow(
+                        label = "Fingerprint / TEE Lock",
+                        value = when {
+                            biometricStatus == null -> "Checking..."
+                            !biometricStatus!!.isAvailable -> "Not Available"
+                            !biometricStatus!!.isEnrolled -> "Not Enrolled"
+                            biometricStatus!!.enabledInApp -> "Enabled (TEE)"
+                            else -> "Disabled"
+                        },
+                        icon = Icons.Default.Security,
+                        onClick = {
+                            val status = biometricStatus ?: return@SettingsItemRow
+                            if (!status.isAvailable) {
+                                Toast.makeText(context, "Biometric hardware is not available on this device", Toast.LENGTH_SHORT).show()
+                                return@SettingsItemRow
+                            }
+                            if (!status.isEnrolled) {
+                                Toast.makeText(context, "Please enroll a fingerprint in Android Settings", Toast.LENGTH_SHORT).show()
+                                return@SettingsItemRow
+                            }
+                            if (status.enabledInApp) {
+                                BiometricLockManager.disableBiometric(context)
+                                biometricStatus = BiometricLockManager.canAuthenticate(context)
+                                Toast.makeText(context, "Fingerprint lock disabled", Toast.LENGTH_SHORT).show()
+                            } else {
+                                bioPasswordInput = ""
+                                bioError = null
+                                showBioPasswordDialog = true
+                            }
+                        }
+                    )
+                    SettingsDivider()
+                    val currentTimeoutLabel = Constants.SESSION_LOCK_OPTIONS.find { it.timeoutMs == sessionTimeoutMs }?.label
+                        ?: "5 minutes (Default)"
+                    SettingsItemRow(
+                        label = "Session Timeout",
+                        value = currentTimeoutLabel,
+                        icon = Icons.Default.Lock,
+                        onClick = { showTimeoutDialog = true }
+                    )
+                    SettingsDivider()
+                    SettingsItemRow(
+                        label = "Lock Vault Now",
+                        isDanger = true,
+                        icon = Icons.Default.Shield,
+                        onClick = { showLockConfirmDialog = true }
+                    )
                 }
-            )
+            }
 
-            val currentTimeoutLabel = Constants.SESSION_LOCK_OPTIONS.find { it.timeoutMs == sessionTimeoutMs }?.label
-                ?: "5 minutes (Default)"
-            SettingsRow(
-                label = "Session Lock Timeout",
-                value = currentTimeoutLabel,
-                onClick = { showTimeoutDialog = true }
-            )
-
-            SettingsRow(
-                label = "Lock Vault Now",
-                isDanger = true,
-                onClick = { showLockConfirmDialog = true }
-            )
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            // APPEARANCE SECTION
-            SettingsSectionHeader(title = "APPEARANCE & TYPOGRAPHY")
-
-            SettingsRow(
-                label = "Diary Font",
-                value = currentFont.label,
-                onClick = { showFontDialog = true }
-            )
-
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             // VAULT STATS SECTION
-            SettingsSectionHeader(title = "VAULT")
+            KisekiSectionHeader(title = "VAULT STATISTICS")
+            KisekiCard(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsInfoRow(label = "Encryption", value = "AES-256 + Argon2id")
+                    SettingsDivider()
+                    SettingsInfoRow(label = "Storage", value = "On-Device Zero-Knowledge")
+                    SettingsDivider()
+                    SettingsInfoRow(label = "Total Entries", value = (vaultStats?.totalEntries ?: 0).toString())
+                    SettingsDivider()
+                    SettingsInfoRow(label = "Words Written", value = (vaultStats?.totalWords ?: 0).toString())
+                    SettingsDivider()
+                    SettingsInfoRow(label = "Longest Streak", value = "${vaultStats?.longestStreak ?: 0} days")
+                    SettingsDivider()
+                    SettingsInfoRow(label = "Version", value = "1.0.0 (Native)")
+                }
+            }
 
-            SettingsInfoRow(label = "Encryption", value = "AES-256 + Argon2id")
-            SettingsInfoRow(label = "Storage", value = "On-Device Only (Zero-Knowledge)")
-            SettingsInfoRow(label = "Total Entries", value = (vaultStats?.totalEntries ?: 0).toString())
-            SettingsInfoRow(label = "Words Written", value = (vaultStats?.totalWords ?: 0).toString())
-            SettingsInfoRow(label = "Longest Streak", value = "${vaultStats?.longestStreak ?: 0} days")
-            SettingsInfoRow(label = "Version", value = "1.0.0 (Native)")
-
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             // DATA & BACKUP SECTION
-            SettingsSectionHeader(title = "DATA & BACKUP")
-
-            SettingsRow(
-                label = "Export Encrypted Vault (.kvault)",
-                onClick = { showExportDialog = true }
-            )
-
-            SettingsRow(
-                label = "Export as Markdown (.md)",
-                onClick = {
-                    coroutineScope.launch(Dispatchers.IO) {
-                        val file = viewModel.exportImportService.exportMarkdown()
-                        withContext(Dispatchers.Main) {
-                            shareExportedFile(file, "text/markdown")
+            KisekiSectionHeader(title = "DATA & BACKUP")
+            KisekiCard(modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    SettingsItemRow(
+                        label = "Export Encrypted Vault (.kvault)",
+                        icon = Icons.Default.Storage,
+                        onClick = { showExportDialog = true }
+                    )
+                    SettingsDivider()
+                    SettingsItemRow(
+                        label = "Export as Markdown (.md)",
+                        icon = Icons.Default.Upload,
+                        onClick = {
+                            coroutineScope.launch(Dispatchers.IO) {
+                                val file = viewModel.exportImportService.exportMarkdown()
+                                withContext(Dispatchers.Main) {
+                                    shareExportedFile(file, "text/markdown")
+                                }
+                            }
                         }
-                    }
-                }
-            )
-
-            SettingsRow(
-                label = "Export as Plain JSON (.json)",
-                onClick = {
-                    coroutineScope.launch(Dispatchers.IO) {
-                        val file = viewModel.exportImportService.exportJson()
-                        withContext(Dispatchers.Main) {
-                            shareExportedFile(file, "application/json")
+                    )
+                    SettingsDivider()
+                    SettingsItemRow(
+                        label = "Export as Plain JSON (.json)",
+                        icon = Icons.Default.Upload,
+                        onClick = {
+                            coroutineScope.launch(Dispatchers.IO) {
+                                val file = viewModel.exportImportService.exportJson()
+                                withContext(Dispatchers.Main) {
+                                    shareExportedFile(file, "application/json")
+                                }
+                            }
                         }
-                    }
+                    )
+                    SettingsDivider()
+                    SettingsItemRow(
+                        label = "Import Backup",
+                        icon = Icons.Default.Storage,
+                        onClick = {
+                            importDocLauncher.launch(arrayOf("*/*"))
+                        }
+                    )
                 }
-            )
+            }
 
-            SettingsRow(
-                label = "Import Backup",
-                onClick = {
-                    importDocLauncher.launch(arrayOf("*/*"))
-                }
-            )
-
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             // ABOUT SECTION
-            SettingsSectionHeader(title = "ABOUT")
+            KisekiSectionHeader(title = "ABOUT")
+            KisekiCard(modifier = Modifier.fillMaxWidth()) {
+                SettingsItemRow(
+                    label = "GitHub Repository",
+                    isExternal = true,
+                    onClick = {
+                        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/prasandutta/LifeVault"))
+                        context.startActivity(browserIntent)
+                    }
+                )
+            }
 
-            SettingsRow(
-                label = "GitHub Repository",
-                isExternal = true,
-                onClick = {
-                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/prasandutta/LifeVault"))
-                    context.startActivity(browserIntent)
-                }
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(36.dp))
 
             // Wordmark
             Column(
@@ -326,14 +398,16 @@ fun SettingsScreen(
                 Text(
                     text = "軌跡",
                     style = MaterialTheme.typography.displaySmall.copy(
-                        color = SurfaceDark,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                         fontWeight = FontWeight.Bold
                     )
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Kiseki • Offline Encrypted Journal",
-                    style = MaterialTheme.typography.labelSmall.copy(color = TextMuted)
+                    text = "Kiseki · Offline Encrypted Journal",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = MaterialTheme.colorScheme.outline
+                    )
                 )
             }
 
@@ -341,27 +415,73 @@ fun SettingsScreen(
         }
     }
 
+    // Theme Mode Dialog
+    if (showThemeDialog) {
+        AlertDialog(
+            onDismissRequest = { showThemeDialog = false },
+            title = { Text("Choose Theme") },
+            text = {
+                Column {
+                    ThemeMode.entries.forEach { mode ->
+                        val isSelected = mode == currentThemeMode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.setThemeMode(mode)
+                                    showThemeDialog = false
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = {
+                                    viewModel.setThemeMode(mode)
+                                    showThemeDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemeDialog = false }) {
+                    Text("Done")
+                }
+            }
+        )
+    }
+
     // Lock Confirm Alert
     if (showLockConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showLockConfirmDialog = false },
-            title = { Text("Lock Vault?", color = PureWhite) },
-            text = { Text("You will need your master password or fingerprint to unlock your memories.", color = TextSecondary) },
+            title = { Text("Lock Vault?") },
+            text = { Text("You will need your master password or fingerprint to unlock your memories.") },
             confirmButton = {
                 TextButton(onClick = {
                     showLockConfirmDialog = false
                     viewModel.lockVault()
                     onLockVault()
                 }) {
-                    Text("Lock Now", color = Danger)
+                    Text("Lock Now", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showLockConfirmDialog = false }) {
-                    Text("Cancel", color = PureWhite)
+                    Text("Cancel")
                 }
-            },
-            containerColor = SurfaceDark
+            }
         )
     }
 
@@ -369,7 +489,7 @@ fun SettingsScreen(
     if (showTimeoutDialog) {
         AlertDialog(
             onDismissRequest = { showTimeoutDialog = false },
-            title = { Text("Session Lock Timeout", color = PureWhite) },
+            title = { Text("Session Lock Timeout") },
             text = {
                 Column {
                     Constants.SESSION_LOCK_OPTIONS.forEach { opt ->
@@ -390,13 +510,13 @@ fun SettingsScreen(
                                     viewModel.setSessionLockTimeout(opt.timeoutMs)
                                     showTimeoutDialog = false
                                 },
-                                colors = RadioButtonDefaults.colors(selectedColor = Accent)
+                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = opt.label,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = if (isSelected) PureWhite else TextSecondary
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                 )
                             )
                         }
@@ -405,10 +525,9 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showTimeoutDialog = false }) {
-                    Text("Done", color = PureWhite)
+                    Text("Done")
                 }
-            },
-            containerColor = SurfaceDark
+            }
         )
     }
 
@@ -416,7 +535,7 @@ fun SettingsScreen(
     if (showFontDialog) {
         AlertDialog(
             onDismissRequest = { showFontDialog = false },
-            title = { Text("Diary Font", color = PureWhite) },
+            title = { Text("Diary Font") },
             text = {
                 Column {
                     Constants.DiaryFont.entries.forEach { font ->
@@ -437,13 +556,13 @@ fun SettingsScreen(
                                     viewModel.setDiaryFont(font)
                                     showFontDialog = false
                                 },
-                                colors = RadioButtonDefaults.colors(selectedColor = Accent)
+                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = font.label,
                                 style = getDiaryTextStyle(font).copy(
-                                    color = if (isSelected) PureWhite else TextSecondary,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     fontSize = 16.sp
                                 )
                             )
@@ -453,10 +572,9 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showFontDialog = false }) {
-                    Text("Done", color = PureWhite)
+                    Text("Done")
                 }
-            },
-            containerColor = SurfaceDark
+            }
         )
     }
 
@@ -465,33 +583,28 @@ fun SettingsScreen(
         val activity = context as? FragmentActivity
         AlertDialog(
             onDismissRequest = { if (!isBioLoading) showBioPasswordDialog = false },
-            title = { Text("Enable Fingerprint Lock", color = PureWhite) },
+            title = { Text("Enable Fingerprint Lock") },
             text = {
                 Column {
                     Text(
                         text = "Enter your master password to authorize hardware Android Keystore (TEE) key generation.",
-                        style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary)
+                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     OutlinedTextField(
                         value = bioPasswordInput,
                         onValueChange = { bioPasswordInput = it },
-                        placeholder = { Text("Master Password", color = TextMuted) },
+                        placeholder = { Text("Master Password") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = PureWhite,
-                            unfocusedTextColor = PureWhite,
-                            focusedBorderColor = Accent,
-                            unfocusedBorderColor = SurfaceCard
-                        ),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (bioError != null) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = bioError!!,
-                            style = MaterialTheme.typography.labelSmall.copy(color = Danger)
+                            style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.error)
                         )
                     }
                 }
@@ -525,9 +638,9 @@ fun SettingsScreen(
                     enabled = !isBioLoading
                 ) {
                     if (isBioLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = PureWhite)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
                     } else {
-                        Text("Authorize", color = PureWhite)
+                        Text("Authorize")
                     }
                 }
             },
@@ -536,10 +649,9 @@ fun SettingsScreen(
                     onClick = { showBioPasswordDialog = false },
                     enabled = !isBioLoading
                 ) {
-                    Text("Cancel", color = TextSecondary)
+                    Text("Cancel")
                 }
-            },
-            containerColor = SurfaceDark
+            }
         )
     }
 
@@ -547,26 +659,21 @@ fun SettingsScreen(
     if (showExportDialog) {
         AlertDialog(
             onDismissRequest = { if (!isExporting) showExportDialog = false },
-            title = { Text("Export Encrypted Vault", color = PureWhite) },
+            title = { Text("Export Encrypted Vault") },
             text = {
                 Column {
                     Text(
                         text = "Your entire vault including memories, moods, and photos will be encrypted with Argon2id + AES-256.\n\nOptional: Enter a custom password for this backup, or leave blank to use your master key.",
-                        style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary)
+                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     OutlinedTextField(
                         value = exportPasswordInput,
                         onValueChange = { exportPasswordInput = it },
-                        placeholder = { Text("Custom backup password (optional)", color = TextMuted) },
+                        placeholder = { Text("Custom backup password (optional)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = PureWhite,
-                            unfocusedTextColor = PureWhite,
-                            focusedBorderColor = Accent,
-                            unfocusedBorderColor = SurfaceCard
-                        ),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -596,9 +703,9 @@ fun SettingsScreen(
                     enabled = !isExporting
                 ) {
                     if (isExporting) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = PureWhite)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
                     } else {
-                        Text("Export Now", color = PureWhite)
+                        Text("Export Now")
                     }
                 }
             },
@@ -607,10 +714,9 @@ fun SettingsScreen(
                     onClick = { showExportDialog = false },
                     enabled = !isExporting
                 ) {
-                    Text("Cancel", color = TextSecondary)
+                    Text("Cancel")
                 }
-            },
-            containerColor = SurfaceDark
+            }
         )
     }
 
@@ -618,33 +724,28 @@ fun SettingsScreen(
     if (showImportPasswordDialog && pendingImportFile != null) {
         AlertDialog(
             onDismissRequest = { if (!isImporting) showImportPasswordDialog = false },
-            title = { Text("Encrypted Backup Detected", color = PureWhite) },
+            title = { Text("Encrypted Backup Detected") },
             text = {
                 Column {
                     Text(
                         text = "Enter the password used when creating this backup.",
-                        style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary)
+                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     OutlinedTextField(
                         value = importPasswordInput,
                         onValueChange = { importPasswordInput = it },
-                        placeholder = { Text("Backup Password", color = TextMuted) },
+                        placeholder = { Text("Backup Password") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = PureWhite,
-                            unfocusedTextColor = PureWhite,
-                            focusedBorderColor = Accent,
-                            unfocusedBorderColor = SurfaceCard
-                        ),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (importError != null) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = importError!!,
-                            style = MaterialTheme.typography.labelSmall.copy(color = Danger)
+                            style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.error)
                         )
                     }
                 }
@@ -661,9 +762,9 @@ fun SettingsScreen(
                     enabled = !isImporting
                 ) {
                     if (isImporting) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = PureWhite)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
                     } else {
-                        Text("Decrypt & Import", color = PureWhite)
+                        Text("Decrypt & Import")
                     }
                 }
             },
@@ -672,74 +773,77 @@ fun SettingsScreen(
                     onClick = { showImportPasswordDialog = false },
                     enabled = !isImporting
                 ) {
-                    Text("Cancel", color = TextSecondary)
+                    Text("Cancel")
                 }
-            },
-            containerColor = SurfaceDark
+            }
         )
     }
 }
 
 @Composable
-private fun SettingsSectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelSmall.copy(
-            color = TextMuted,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp
-        ),
-        modifier = Modifier.padding(bottom = 10.dp)
+private fun SettingsDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        thickness = 0.8.dp,
+        modifier = Modifier.padding(horizontal = 16.dp)
     )
 }
 
 @Composable
-private fun SettingsRow(
+private fun SettingsItemRow(
     label: String,
     value: String? = null,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     isDanger: Boolean = false,
     isExternal: Boolean = false,
     onClick: () -> Unit
 ) {
-    Surface(
-        color = SurfaceCard,
-        shape = RoundedCornerShape(12.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
             .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
         ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isDanger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    color = if (isDanger) Danger else PureWhite,
+                    color = if (isDanger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Medium
                 )
             )
+        }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (value != null) {
-                    Text(
-                        text = value,
-                        style = MaterialTheme.typography.labelMedium.copy(color = TextSecondary),
-                        modifier = Modifier.padding(end = 6.dp)
-                    )
-                }
-                Icon(
-                    imageVector = if (isExternal) Icons.AutoMirrored.Filled.OpenInNew else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(18.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (value != null) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.padding(end = 6.dp)
                 )
             }
+            Icon(
+                imageVector = if (isExternal) Icons.AutoMirrored.Filled.OpenInNew else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
@@ -749,32 +853,25 @@ private fun SettingsInfoRow(
     label: String,
     value: String
 ) {
-    Surface(
-        color = SurfaceCard,
-        shape = RoundedCornerShape(12.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = PureWhite,
-                    fontWeight = FontWeight.Medium
-                )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium
             )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium.copy(color = TextSecondary)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium.copy(
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
+        )
     }
 }
