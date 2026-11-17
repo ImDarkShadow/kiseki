@@ -287,7 +287,29 @@ fun EntryEditorScreen(
 
                 val targetEntryId = entryId ?: UUID.randomUUID().toString()
 
-                // 1. Process and encrypt pending media
+                // 1. FIRST: Save or update the entry so targetEntryId exists in `entries` table.
+                // This satisfies foreign key constraints for media attachments and tags.
+                val cleanTitle = title.trim().ifBlank { null }
+                val cleanBody = bodyValue.text.trim()
+
+                if (entryId != null) {
+                    viewModel.journalRepo.updateEntry(
+                        id = entryId,
+                        title = cleanTitle,
+                        body = cleanBody,
+                        tags = selectedTags
+                    )
+                } else {
+                    viewModel.journalRepo.createEntry(
+                        date = date,
+                        title = cleanTitle,
+                        body = cleanBody,
+                        tags = selectedTags,
+                        customId = targetEntryId
+                    )
+                }
+
+                // 2. SECOND: Process and encrypt pending media (targetEntryId now exists in entries)
                 val newlySavedMedia = mutableListOf<MediaAttachment>()
                 val activeExistingCount = existingMedia.count { !deletedMediaIds.contains(it.id) }
 
@@ -319,7 +341,7 @@ fun EntryEditorScreen(
                     newlySavedMedia.add(attachment)
                 }
 
-                // 2. Remove deleted media
+                // 3. Remove deleted media
                 for (delId in deletedMediaIds) {
                     val media = existingMedia.find { it.id == delId }
                     if (media != null) {
@@ -327,27 +349,6 @@ fun EntryEditorScreen(
                         val f = File(viewModel.storage.mediaDir, media.fileName)
                         if (f.exists()) f.delete()
                     }
-                }
-
-                // 3. Save or update entry
-                val cleanTitle = title.trim().ifBlank { null }
-                val cleanBody = bodyValue.text.trim()
-
-                if (entryId != null) {
-                    viewModel.journalRepo.updateEntry(
-                        id = entryId,
-                        title = cleanTitle,
-                        body = cleanBody,
-                        tags = selectedTags
-                    )
-                } else {
-                    viewModel.journalRepo.createEntry(
-                        date = date,
-                        title = cleanTitle,
-                        body = cleanBody,
-                        tags = selectedTags,
-                        customId = targetEntryId
-                    )
                 }
 
                 // 4. Update mood

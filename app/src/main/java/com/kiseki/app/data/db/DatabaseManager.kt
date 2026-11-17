@@ -136,7 +136,7 @@ class DatabaseManager(
         database.execSQL("""
             CREATE TABLE IF NOT EXISTS media (
               id                TEXT PRIMARY KEY NOT NULL,
-              entryId           TEXT NOT NULL REFERENCES entries(id) ON DELETE RESTRICT,
+              entryId           TEXT NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
               mediaType         TEXT NOT NULL,
               mimeType          TEXT NOT NULL,
               fileName          TEXT NOT NULL,

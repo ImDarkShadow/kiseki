@@ -20,13 +20,20 @@ class MoodRepository(private val dbManager: DatabaseManager) {
         val color = Constants.getMoodColor(level)
         val resolvedNote = note ?: existing?.note
 
+        // Validate entryId to prevent foreign key violation (code 787) if entry does not exist
+        val validEntryId = existing?.entryId?.let { eId ->
+            val cur = db.rawQuery("SELECT 1 FROM entries WHERE id = ? LIMIT 1", arrayOf(eId))
+            val exists = cur.use { it.moveToFirst() }
+            if (exists) eId else null
+        }
+
         val values = ContentValues().apply {
             put("id", id)
             put("date", date)
             put("mood", level.value)
             put("color", color)
             put("note", resolvedNote)
-            put("entryId", existing?.entryId)
+            put("entryId", validEntryId)
             put("createdAt", existing?.createdAt ?: now)
             put("updatedAt", now)
             putNull("deletedAt")

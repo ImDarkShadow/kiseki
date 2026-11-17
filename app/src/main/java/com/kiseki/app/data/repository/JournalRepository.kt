@@ -109,9 +109,16 @@ class JournalRepository(private val dbManager: DatabaseManager) {
 
     fun permanentDelete(id: String) {
         val db = dbManager.getDb()
-        db.delete("entries", "id = ?", arrayOf(id))
-        db.delete("entry_tags", "entryId = ?", arrayOf(id))
-        db.delete("media", "entryId = ?", arrayOf(id))
+        db.beginTransaction()
+        try {
+            // Delete dependent child rows first to satisfy foreign key constraints
+            db.delete("media", "entryId = ?", arrayOf(id))
+            db.delete("entry_tags", "entryId = ?", arrayOf(id))
+            db.delete("entries", "id = ?", arrayOf(id))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun findById(id: String): JournalEntry? {
