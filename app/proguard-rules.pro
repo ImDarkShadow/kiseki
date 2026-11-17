@@ -1,31 +1,19 @@
-# Add project specific ProGuard rules here.
-# By default, the flags in this file are appended to flags specified
-# in /usr/local/Cellar/android-sdk/24.3.3/tools/proguard/proguard-android.txt
-# You can edit the include path and order by changing the proguardFiles
-# directive in build.gradle.
+# Kiseki (LifeVault) ProGuard / R8 Rules
 
-# React Native
--keep class com.facebook.react.** { *; }
--keepclassmembers class * extends com.facebook.react.bridge.NativeModule {
-    @com.facebook.react.bridge.ReactMethod *;
-}
+# SQLCipher native and Java bindings
+-keep class net.zetetic.database.sqlcipher.** { *; }
+-dontwarn net.zetetic.database.sqlcipher.**
 
-# Bouncy Castle (Argon2id KDF)
+# Bouncy Castle (Argon2id KDF & Crypto primitives)
 -keep class org.bouncycastle.** { *; }
 -dontwarn org.bouncycastle.**
 
 # AndroidX Biometric
 -keep class androidx.biometric.** { *; }
 
-# op-sqlite (SQLCipher)
--keep class com.op.** { *; }
--keep class com.opsqlite.** { *; }
+# Domain models (keep data classes and enum entries intact)
+-keep class com.kiseki.app.domain.model.** { *; }
 
-# react-native-aes-crypto
--keep class com.tectiv3.aes.** { *; }
-
-# react-native-fs
--keep class com.rnfs.** { *; }
-
-# App native modules
--keep class com.kiseki.app.** { *; }
+# Coil image loading
+-keep class coil.** { *; }
+-dontwarn coil.**

@@ -17,6 +17,7 @@ import com.kiseki.app.data.storage.VaultStorage
 import com.kiseki.app.domain.model.Constants
 import com.kiseki.app.domain.model.Constants.DiaryFont
 import com.kiseki.app.domain.model.VaultMeta
+import com.kiseki.app.ui.components.DecryptedBitmapCache
 import com.kiseki.app.util.DateUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -242,6 +243,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         sessionKeyHolder.clearSession()
         dbManager.close()
         storage.clearTempCache()
+        DecryptedBitmapCache.clear()
         _isUnlocked.value = false
     }
 

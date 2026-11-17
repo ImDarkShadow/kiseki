@@ -113,7 +113,7 @@ fun UnlockVaultScreen(
             loading = false
             result.onFailure {
                 if (it is WrongPasswordException) {
-                    errorMessage = "Incorrect master key. Try again."
+                    errorMessage = "Incorrect master password. Try again."
                 } else {
                     errorMessage = it.message ?: "Unlock failed"
                 }
@@ -198,7 +198,7 @@ fun UnlockVaultScreen(
                 },
                 placeholder = {
                     Text(
-                        text = "Enter Master Key",
+                        text = "Enter master password",
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -216,7 +216,7 @@ fun UnlockVaultScreen(
                     IconButton(onClick = { showPassword = !showPassword }) {
                         Icon(
                             imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = if (showPassword) "Hide key" else "Show key",
+                            contentDescription = if (showPassword) "Hide password" else "Show password",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -306,35 +306,11 @@ fun UnlockVaultScreen(
             Spacer(modifier = Modifier.height(48.dp))
 
             // Subtle Security Footnote
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = "ENCRYPTED & PRIVATE",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = MaterialTheme.colorScheme.outline,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.2.sp
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
             Text(
-                text = "Protected with hardware-derived Argon2id & AES-256.",
-                style = MaterialTheme.typography.bodySmall.copy(
+                text = "Stored locally · Zero-knowledge encryption",
+                style = MaterialTheme.typography.labelSmall.copy(
                     color = MaterialTheme.colorScheme.outline,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center
+                    letterSpacing = 0.8.sp
                 )
             )
         }

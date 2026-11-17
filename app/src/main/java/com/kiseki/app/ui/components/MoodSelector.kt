@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,6 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,13 +75,19 @@ fun MoodSelectorRow(
                     label = "mood_scale"
                 )
 
+                val moodLabel = Constants.getMoodLabel(level)
                 Box(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
+                        .semantics {
+                            role = Role.RadioButton
+                            selected = isSelected
+                            contentDescription = "$moodLabel mood"
+                        }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = null
+                            indication = ripple(bounded = false, radius = 24.dp)
                         ) { onMoodSelected(level) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -104,21 +116,23 @@ fun MoodSelectorRow(
             }
         }
 
-        if (showSelectedLabel && selectedMood != null) {
+        if (showSelectedLabel) {
             Spacer(modifier = Modifier.height(6.dp))
             AnimatedVisibility(
                 visible = selectedMood != null,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
-                Text(
-                    text = Constants.getMoodLabel(selectedMood),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Medium,
-                        color = MoodColors.getColor(selectedMood, isDark),
-                        letterSpacing = 0.4.sp
+                if (selectedMood != null) {
+                    Text(
+                        text = Constants.getMoodLabel(selectedMood),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            color = MoodColors.getColor(selectedMood, isDark),
+                            letterSpacing = 0.4.sp
+                        )
                     )
-                )
+                }
             }
         }
     }

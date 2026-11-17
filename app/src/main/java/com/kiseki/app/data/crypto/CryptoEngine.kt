@@ -207,10 +207,12 @@ object CryptoEngine {
     /**
      * Decrypts encrypted photo directly in memory and decodes into Bitmap.
      * Prevents writing plaintext images to physical storage!
+     * Supports memory-efficient downsampling (inSampleSize) to prevent OOM.
      */
     fun decryptToBitmap(
         sourceFile: File,
-        key: ByteArray
+        key: ByteArray,
+        maxDim: Int = 1200
     ): Bitmap? {
         if (!sourceFile.exists()) return null
 
@@ -267,7 +269,25 @@ object CryptoEngine {
             cipher.init(Cipher.DECRYPT_MODE, secretKey, IvParameterSpec(iv))
             val decryptedBytes = cipher.doFinal(cipherBytes, 0, totalRead)
 
-            BitmapFactory.decodeByteArray(decryptedBytes, 0, decryptedBytes.size)
+            val boundsOptions = BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+            BitmapFactory.decodeByteArray(decryptedBytes, 0, decryptedBytes.size, boundsOptions)
+
+            var sampleSize = 1
+            if (boundsOptions.outWidth > maxDim || boundsOptions.outHeight > maxDim) {
+                val halfWidth = boundsOptions.outWidth / 2
+                val halfHeight = boundsOptions.outHeight / 2
+                while (halfWidth / sampleSize >= maxDim && halfHeight / sampleSize >= maxDim) {
+                    sampleSize *= 2
+                }
+            }
+
+            val decodeOptions = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeByteArray(decryptedBytes, 0, decryptedBytes.size, decodeOptions)
         }
     }
 
@@ -327,7 +347,11 @@ object CryptoEngine {
         if (!MessageDigest.isEqual(expectedHmac, computedHmac)) {
             // Also check legacy string concatenation format HMAC
             val ivHex = bytesToHex(iv)
-            val b64Cipher = android.util.Base64.encodeToString(ciphertext, android.util.Base64.NO_WRAP)
+            val b64Cipher = try {
+                android.util.Base64.encodeToString(ciphertext, android.util.Base64.NO_WRAP)
+            } catch (_: Throwable) {
+                java.util.Base64.getEncoder().encodeToString(ciphertext)
+            }
             val legacyMac = Mac.getInstance("HmacSHA256")
             legacyMac.init(macKey)
             legacyMac.update((ivHex + b64Cipher).toByteArray(Charsets.UTF_8))

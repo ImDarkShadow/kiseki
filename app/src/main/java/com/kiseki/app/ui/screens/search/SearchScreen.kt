@@ -355,7 +355,7 @@ fun SearchScreen(
             } else {
                 // Results list
                 Text(
-                    text = "${searchResults.size} memories found",
+                    text = "${searchResults.size} ${if (searchResults.size == 1) "memory" else "memories"} found",
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium

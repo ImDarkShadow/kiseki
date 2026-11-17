@@ -65,8 +65,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-// In-memory memory bitmap cache
-private val memoryBitmapCache = mutableMapOf<String, Bitmap>()
+// Memory-bounded LRU bitmap cache for decrypted images with memory wiping support
+object DecryptedBitmapCache {
+    private val maxMemory = (Runtime.getRuntime().maxMemory() / 1024).toInt()
+    private val cacheSize = (maxMemory / 8).coerceAtLeast(1024 * 8)
+
+    private val cache = object : android.util.LruCache<String, Bitmap>(cacheSize) {
+        override fun sizeOf(key: String, bitmap: Bitmap): Int {
+            return bitmap.byteCount / 1024
+        }
+    }
+
+    fun get(key: String): Bitmap? = synchronized(cache) { cache.get(key) }
+    fun put(key: String, bitmap: Bitmap) { synchronized(cache) { cache.put(key, bitmap) } }
+    fun remove(key: String) { synchronized(cache) { cache.remove(key) } }
+    fun clear() { synchronized(cache) { cache.evictAll() } }
+}
 
 @Composable
 fun DecryptedThumbnail(
@@ -80,7 +94,7 @@ fun DecryptedThumbnail(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var bitmap by remember(media?.id) { mutableStateOf<Bitmap?>(media?.id?.let { memoryBitmapCache[it] }) }
+    var bitmap by remember(media?.id) { mutableStateOf<Bitmap?>(media?.id?.let { DecryptedBitmapCache.get(it) }) }
     var loading by remember { mutableStateOf(false) }
     var showFullscreen by remember { mutableStateOf(false) }
 
@@ -92,13 +106,13 @@ fun DecryptedThumbnail(
             val bmp = withContext(Dispatchers.IO) {
                 try {
                     val file = vaultStorage.getMediaFile(media.fileName)
-                    CryptoEngine.decryptToBitmap(file, masterKey)
+                    CryptoEngine.decryptToBitmap(file, masterKey, maxDim = 480)
                 } catch (_: Exception) {
                     null
                 }
             }
             if (bmp != null) {
-                memoryBitmapCache[media.id] = bmp
+                DecryptedBitmapCache.put(media.id, bmp)
                 bitmap = bmp
             }
             loading = false
@@ -249,7 +263,7 @@ fun StackedMediaCarousel(
     val safeIndex = activeIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
     val currentMedia = media[safeIndex]
 
-    var bitmap by remember(currentMedia.id) { mutableStateOf<Bitmap?>(memoryBitmapCache[currentMedia.id]) }
+    var bitmap by remember(currentMedia.id) { mutableStateOf<Bitmap?>(DecryptedBitmapCache.get(currentMedia.id)) }
     var loading by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentMedia.id, masterKey) {
@@ -258,13 +272,13 @@ fun StackedMediaCarousel(
             val bmp = withContext(Dispatchers.IO) {
                 try {
                     val file = vaultStorage.getMediaFile(currentMedia.fileName)
-                    CryptoEngine.decryptToBitmap(file, masterKey)
+                    CryptoEngine.decryptToBitmap(file, masterKey, maxDim = 800)
                 } catch (_: Exception) {
                     null
                 }
             }
             if (bmp != null) {
-                memoryBitmapCache[currentMedia.id] = bmp
+                DecryptedBitmapCache.put(currentMedia.id, bmp)
                 bitmap = bmp
             }
             loading = false

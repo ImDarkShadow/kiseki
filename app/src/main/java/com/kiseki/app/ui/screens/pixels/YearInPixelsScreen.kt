@@ -136,7 +136,7 @@ fun YearInPixelsScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "A digital archive of your emotional landscape.\nEvery day is a pixel in the canvas of your life.",
+                text = "Your mood across the year.",
                 style = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 20.sp

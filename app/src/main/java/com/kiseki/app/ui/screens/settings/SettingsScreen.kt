@@ -319,7 +319,11 @@ fun SettingsScreen(
                     SettingsDivider()
                     SettingsInfoRow(label = "Words Written", value = (vaultStats?.totalWords ?: 0).toString())
                     SettingsDivider()
-                    SettingsInfoRow(label = "Longest Streak", value = "${vaultStats?.longestStreak ?: 0} days")
+                    val longestStreak = vaultStats?.longestStreak ?: 0
+                SettingsInfoRow(
+                    label = "Longest Streak",
+                    value = "$longestStreak ${if (longestStreak == 1) "day" else "days"}"
+                )
                     SettingsDivider()
                     SettingsInfoRow(label = "Version", value = "1.0.0 (Native)")
                 }

@@ -124,8 +124,7 @@ class JournalRepository(private val dbManager: DatabaseManager) {
         return cursor.use {
             if (it.moveToFirst()) {
                 val entry = cursorToEntry(it)
-                attachRelations(listOf(entry))
-                entry
+                attachRelations(listOf(entry)).firstOrNull()
             } else {
                 null
             }
@@ -145,8 +144,7 @@ class JournalRepository(private val dbManager: DatabaseManager) {
                 list.add(cursorToEntry(it))
             }
         }
-        attachRelations(list)
-        return list
+        return attachRelations(list)
     }
 
     fun findPage(cursorDate: String?, limit: Int): List<JournalEntry> {
@@ -165,8 +163,7 @@ class JournalRepository(private val dbManager: DatabaseManager) {
                 list.add(cursorToEntry(it))
             }
         }
-        attachRelations(list)
-        return list
+        return attachRelations(list)
     }
 
     fun search(queryText: String, limit: Int = 40): List<SearchResult> {
@@ -187,7 +184,7 @@ class JournalRepository(private val dbManager: DatabaseManager) {
             LIMIT ?
         """.trimIndent()
 
-        val list = mutableListOf<SearchResult>()
+        val rawResults = mutableListOf<Pair<JournalEntry, Pair<String, Double>>>()
         val entries = mutableListOf<JournalEntry>()
 
         val cursor = db.rawQuery(sql, arrayOf(ftsQuery, limit.toString()))
@@ -199,12 +196,15 @@ class JournalRepository(private val dbManager: DatabaseManager) {
                 val snippet = if (snippetIdx >= 0) it.getString(snippetIdx) ?: "" else ""
                 val rank = if (rankIdx >= 0) it.getDouble(rankIdx) else 0.0
                 entries.add(entry)
-                list.add(SearchResult(entry, snippet, rank))
+                rawResults.add(Pair(entry, Pair(snippet, rank)))
             }
         }
 
-        attachRelations(entries)
-        return list
+        val enrichedMap = attachRelations(entries).associateBy { it.id }
+        return rawResults.map { (entry, meta) ->
+            val enriched = enrichedMap[entry.id] ?: entry
+            SearchResult(entry = enriched, snippet = meta.first, rank = meta.second)
+        }
     }
 
     fun getAllTags(): List<String> {
@@ -296,8 +296,8 @@ class JournalRepository(private val dbManager: DatabaseManager) {
         }
     }
 
-    private fun attachRelations(entries: List<JournalEntry>) {
-        if (entries.isEmpty()) return
+    private fun attachRelations(entries: List<JournalEntry>): List<JournalEntry> {
+        if (entries.isEmpty()) return entries
         val db = dbManager.getDb()
 
         val entryIds = entries.map { it.id }
@@ -386,19 +386,10 @@ class JournalRepository(private val dbManager: DatabaseManager) {
             }
         }
 
-        for (e in entries) {
+        return entries.map { e ->
             val tags = tagsByEntry[e.id] ?: emptyList()
             val media = mediaByEntry[e.id] ?: emptyList()
-            try {
-                // Mutate via reflection or copy
-                val mediaField = e.javaClass.getDeclaredField("media")
-                mediaField.isAccessible = true
-                mediaField.set(e, media)
-
-                val tagsField = e.javaClass.getDeclaredField("tags")
-                tagsField.isAccessible = true
-                tagsField.set(e, tags)
-            } catch (_: Exception) {}
+            e.copy(tags = tags, media = media)
         }
     }
 

@@ -279,7 +279,7 @@ fun CreateVaultScreen(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Encrypted with Argon2id & AES-256 SQLCipher. There is zero password recovery—keep your password safe.",
+                    text = "Encrypted on-device with AES-256. There is no password recovery, so please keep your password safe.",
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 18.sp
@@ -310,7 +310,7 @@ fun CreateVaultScreen(
 
         // Action Button
         KisekiButton(
-            text = "Initialize Vault",
+            text = "Create Vault",
             onClick = { submit() },
             icon = Icons.Default.Lock,
             enabled = canSubmit,
@@ -320,12 +320,10 @@ fun CreateVaultScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         Text(
-            text = "STORED 100% LOCALLY · ZERO-KNOWLEDGE",
+            text = "Stored locally · Zero-knowledge encryption",
             style = MaterialTheme.typography.labelSmall.copy(
                 color = MaterialTheme.colorScheme.outline,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                letterSpacing = 1.2.sp
+                letterSpacing = 0.8.sp
             )
         )
 
