@@ -419,7 +419,9 @@ fun SettingsScreen(
     if (showThemeDialog) {
         AlertDialog(
             onDismissRequest = { showThemeDialog = false },
-            title = { Text("Choose Theme") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Choose Theme", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
             text = {
                 Column {
                     ThemeMode.entries.forEach { mode ->
@@ -440,14 +442,14 @@ fun SettingsScreen(
                                     viewModel.setThemeMode(mode)
                                     showThemeDialog = false
                                 },
-                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
+                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.onSurface)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = mode.label,
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             )
                         }
@@ -456,7 +458,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showThemeDialog = false }) {
-                    Text("Done")
+                    Text("Done", color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         )
@@ -466,8 +468,10 @@ fun SettingsScreen(
     if (showLockConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showLockConfirmDialog = false },
-            title = { Text("Lock Vault?") },
-            text = { Text("You will need your master password or fingerprint to unlock your memories.") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Lock Vault?", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
+            text = { Text("You will need your master password or fingerprint to unlock your memories.", style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 TextButton(onClick = {
                     showLockConfirmDialog = false
@@ -479,7 +483,7 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showLockConfirmDialog = false }) {
-                    Text("Cancel")
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -489,7 +493,9 @@ fun SettingsScreen(
     if (showTimeoutDialog) {
         AlertDialog(
             onDismissRequest = { showTimeoutDialog = false },
-            title = { Text("Session Lock Timeout") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Session Lock Timeout", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
             text = {
                 Column {
                     Constants.SESSION_LOCK_OPTIONS.forEach { opt ->
@@ -510,13 +516,14 @@ fun SettingsScreen(
                                     viewModel.setSessionLockTimeout(opt.timeoutMs)
                                     showTimeoutDialog = false
                                 },
-                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
+                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.onSurface)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = opt.label,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             )
                         }
@@ -525,7 +532,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showTimeoutDialog = false }) {
-                    Text("Done")
+                    Text("Done", color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         )
@@ -535,7 +542,9 @@ fun SettingsScreen(
     if (showFontDialog) {
         AlertDialog(
             onDismissRequest = { showFontDialog = false },
-            title = { Text("Diary Font") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Diary Font", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
             text = {
                 Column {
                     Constants.DiaryFont.entries.forEach { font ->
@@ -556,14 +565,14 @@ fun SettingsScreen(
                                     viewModel.setDiaryFont(font)
                                     showFontDialog = false
                                 },
-                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary)
+                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.onSurface)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = font.label,
                                 style = getDiaryTextStyle(font).copy(
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 16.sp
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 15.sp
                                 )
                             )
                         }
@@ -572,7 +581,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showFontDialog = false }) {
-                    Text("Done")
+                    Text("Done", color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         )

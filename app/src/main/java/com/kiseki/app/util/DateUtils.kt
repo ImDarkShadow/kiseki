@@ -25,6 +25,16 @@ object DateUtils {
     fun monthOf(dateStr: String): String =
         if (dateStr.length >= 7) dateStr.substring(0, 7) else dateStr
 
+    fun monthNumber(dateStr: String): Int {
+        val parts = dateStr.split("-")
+        return if (parts.size >= 2) parts[1].toIntOrNull() ?: 1 else 1
+    }
+
+    fun yearNumber(dateStr: String): Int {
+        val parts = dateStr.split("-")
+        return if (parts.isNotEmpty()) parts[0].toIntOrNull() ?: 2026 else 2026
+    }
+
     fun addDays(isoDate: String, days: Int): String {
         val parts = isoDate.split("-")
         if (parts.size != 3) return isoDate
@@ -62,6 +72,7 @@ object DateUtils {
         if (parts.size < 2) return ""
         val m = parts[1].toIntOrNull() ?: return ""
         val cal = Calendar.getInstance()
+        cal.set(Calendar.DAY_OF_MONTH, 1)
         cal.set(Calendar.MONTH, m - 1)
         val sdf = SimpleDateFormat("MMMM", Locale.US)
         return sdf.format(cal.time)

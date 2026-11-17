@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material3.FloatingActionButton
@@ -56,8 +55,10 @@ import com.kiseki.app.domain.model.StreakStats
 import com.kiseki.app.ui.components.KisekiCard
 import com.kiseki.app.ui.components.KisekiEmptyState
 import com.kiseki.app.ui.components.KisekiSectionHeader
+import com.kiseki.app.ui.components.KisekiTagChip
 import com.kiseki.app.ui.components.MoodSelectorRow
 import com.kiseki.app.ui.components.StackedMediaCarousel
+import com.kiseki.app.ui.theme.MoodColors
 import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
@@ -120,41 +121,41 @@ fun HomeScreen(
                 start = 20.dp,
                 end = 20.dp,
                 top = 16.dp,
-                bottom = 96.dp
+                bottom = 100.dp
             )
         ) {
-            // App Brand Wordmark
+            // App Brand Wordmark & Streak Badge
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "KISEKI · 軌跡",
-                        style = MaterialTheme.typography.labelMedium.copy(
+                        style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            letterSpacing = 4.sp
+                            letterSpacing = 3.sp
                         )
                     )
                     if (streakStats.currentStreak > 0) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.LocalFireDepartment,
                                     contentDescription = null,
-                                    tint = Color(0xFFFF9800),
-                                    modifier = Modifier.size(16.dp)
+                                    tint = MoodColors.Bad,
+                                    modifier = Modifier.size(15.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
@@ -168,10 +169,10 @@ fun HomeScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // Dynamic Editorial Greeting
+            // Editorial Greeting
             item {
                 Column(modifier = Modifier.padding(bottom = 24.dp)) {
                     Text(
@@ -184,7 +185,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = DateUtils.formatFullDate(today),
-                        style = MaterialTheme.typography.bodyLarge.copy(
+                        style = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     )
@@ -193,14 +194,9 @@ fun HomeScreen(
 
             // Interactive Mood Selector
             item {
-                Column(modifier = Modifier.padding(bottom = 28.dp)) {
-                    Text(
-                        text = "HOW ARE YOU FEELING?",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            letterSpacing = 1.5.sp
-                        ),
+                Column(modifier = Modifier.padding(bottom = 24.dp)) {
+                    KisekiSectionHeader(
+                        title = "Today's Mood",
                         modifier = Modifier.padding(bottom = 12.dp)
                     )
 
@@ -217,120 +213,60 @@ fun HomeScreen(
                 }
             }
 
-            // Daily Inspiration & Streak Card
+            // Daily Reflection / Streak Inspiration Card
             item {
-                KisekiCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 32.dp)
-                ) {
-                    Row(
+                dailyQuote?.let { quote ->
+                    KisekiCard(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(bottom = 28.dp)
                     ) {
-                        // Left streak column
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.width(76.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = streakStats.currentStreak.toString(),
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.Light,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                )
-                                if (streakStats.currentStreak > 0) {
-                                    Icon(
-                                        imageVector = Icons.Default.LocalFireDepartment,
-                                        contentDescription = "Streak Fire",
-                                        tint = if (writtenToday) Color(0xFFFF9800) else MaterialTheme.colorScheme.outline,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = if (streakStats.currentStreak == 1) "DAY STREAK" else "DAYS STREAK",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    letterSpacing = 0.5.sp
-                                )
-                            )
-                            if (writtenToday) {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.padding(top = 6.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(10.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                        Text(
-                                            text = "LOGGED",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 8.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                letterSpacing = 0.5.sp
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Vertical separator
-                        Box(
-                            modifier = Modifier
-                                .height(56.dp)
-                                .width(1.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        )
-
-                        Spacer(modifier = Modifier.width(16.dp))
-
-                        // Daily quote
-                        dailyQuote?.let { quote ->
-                            Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.FormatQuote,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     modifier = Modifier
                                         .size(18.dp)
                                         .rotate(180f)
                                 )
-                                Text(
-                                    text = quote.text,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontStyle = FontStyle.Italic,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        lineHeight = 20.sp
+                                if (streakStats.currentStreak > 0) {
+                                    Text(
+                                        text = if (writtenToday) "Logged today" else "Keep your streak",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = if (writtenToday) MoodColors.Good else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.Medium
+                                        )
                                     )
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "— ${quote.author}",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    ),
-                                    modifier = Modifier.align(Alignment.End)
-                                )
+                                }
                             }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Text(
+                                text = quote.text,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontStyle = FontStyle.Italic,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    lineHeight = 22.sp
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Text(
+                                text = "— ${quote.author}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier.align(Alignment.End)
+                            )
                         }
                     }
                 }
@@ -339,10 +275,10 @@ fun HomeScreen(
             // Recent Memories Header
             item {
                 KisekiSectionHeader(
-                    title = "RECENT MEMORIES",
-                    actionText = "View Archive",
+                    title = "Recent Memories",
+                    actionText = if (recentEntries.isNotEmpty()) "View Archive" else null,
                     onActionClick = onNavigateToStoryline,
-                    modifier = Modifier.padding(bottom = 14.dp)
+                    modifier = Modifier.padding(bottom = 12.dp)
                 )
             }
 
@@ -354,7 +290,7 @@ fun HomeScreen(
                         message = "Capture your thoughts, reflections, and moments. Completely encrypted and offline.",
                         actionText = "Write your first entry",
                         onActionClick = { onNavigateToEditor(today, null) },
-                        modifier = Modifier.padding(vertical = 16.dp)
+                        modifier = Modifier.padding(vertical = 24.dp)
                     )
                 }
             } else {
@@ -366,28 +302,30 @@ fun HomeScreen(
                         masterKey = viewModel.sessionKeyHolder.masterKey,
                         onClick = { onNavigateToDay(entry.date) },
                         onTagClick = { onNavigateToSearchWithTag(it) },
-                        modifier = Modifier.padding(bottom = 14.dp)
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
                 }
             }
         }
 
-        // Floating Action Button
-        FloatingActionButton(
-            onClick = { onNavigateToEditor(today, null) },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = CircleShape,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(24.dp)
-                .size(56.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = "New Entry",
-                modifier = Modifier.size(28.dp)
-            )
+        // Floating Action Button (only shown when entries exist, preventing collision with empty state CTA)
+        if (recentEntries.isNotEmpty()) {
+            FloatingActionButton(
+                onClick = { onNavigateToEditor(today, null) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(20.dp)
+                    .size(54.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "New Entry",
+                    modifier = Modifier.size(24.dp)
+                )
+            }
         }
     }
 }
@@ -419,18 +357,19 @@ fun HomeMemoryCard(
                 )
             }
 
-            Column(modifier = Modifier.padding(18.dp)) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 // Date & time meta row
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    modifier = Modifier.padding(bottom = 6.dp)
                 ) {
                     Text(
                         text = DateUtils.formatDate(entry.date),
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
                         )
                     )
                     if (timeStr.isNotEmpty()) {
@@ -443,7 +382,8 @@ fun HomeMemoryCard(
                             text = timeStr,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp
                             )
                         )
                     }
@@ -453,11 +393,11 @@ fun HomeMemoryCard(
                     Text(
                         text = entry.title,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             fontFamily = customFont,
                             color = MaterialTheme.colorScheme.onSurface
                         ),
-                        modifier = Modifier.padding(bottom = 6.dp)
+                        modifier = Modifier.padding(bottom = 4.dp)
                     )
                 }
 
@@ -471,7 +411,7 @@ fun HomeMemoryCard(
                         ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 8.dp)
+                        modifier = Modifier.padding(bottom = 6.dp)
                     )
                 }
 
@@ -482,22 +422,10 @@ fun HomeMemoryCard(
                         modifier = Modifier.padding(top = 4.dp)
                     ) {
                         for (t in entry.tags) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = RoundedCornerShape(9999.dp),
-                                modifier = Modifier.clickable { onTagClick(t.name) }
-                            ) {
-                                Text(
-                                    text = "#${t.name.lowercase()}",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        letterSpacing = 0.5.sp
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
+                            KisekiTagChip(
+                                name = t.name.lowercase(),
+                                onClick = { onTagClick(t.name) }
+                            )
                         }
                     }
                 }

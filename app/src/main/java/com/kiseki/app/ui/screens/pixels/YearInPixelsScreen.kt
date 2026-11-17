@@ -1,6 +1,8 @@
 package com.kiseki.app.ui.screens.pixels
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,12 +26,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,15 +47,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kiseki.app.domain.model.Constants
 import com.kiseki.app.domain.model.DayPixel
 import com.kiseki.app.domain.model.MoodLevel
+import com.kiseki.app.ui.components.KisekiButton
 import com.kiseki.app.ui.components.KisekiCard
 import com.kiseki.app.ui.components.KisekiSegmentedControl
+import com.kiseki.app.ui.theme.MoodColors
 import com.kiseki.app.ui.viewmodel.VaultViewModel
+import com.kiseki.app.util.DateUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Calendar
@@ -60,6 +72,7 @@ private enum class PixelViewMode {
     MONTHLY, CONTINUOUS
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun YearInPixelsScreen(
     viewModel: VaultViewModel,
@@ -70,6 +83,10 @@ fun YearInPixelsScreen(
     var viewMode by remember { mutableStateOf(PixelViewMode.MONTHLY) }
     var pixelMap by remember { mutableStateOf<Map<String, DayPixel>>(emptyMap()) }
     var isLoading by remember { mutableStateOf(true) }
+
+    // Selected Day Sheet preview
+    var previewDate by remember { mutableStateOf<String?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     LaunchedEffect(selectedYear) {
         isLoading = true
@@ -90,88 +107,89 @@ fun YearInPixelsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
-            // App Name Top Bar
-            Row(
+            // Top KISEKI Wordmark
+            Text(
+                text = "KISEKI",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    letterSpacing = 4.sp
+                ),
+                textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "KISEKI · PIXELS",
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 3.sp
-                    )
-                )
-            }
+                    .padding(top = 4.dp, bottom = 12.dp)
+            )
 
-            // Title & Subtitle
+            // Title & Subtitle (Centered, editorial matching design)
             Text(
                 text = "Year in Pixels",
                 style = MaterialTheme.typography.headlineLarge.copy(
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Reflect on the colors of your year, one day at a time.",
+                text = "A digital archive of your emotional landscape.\nEvery day is a pixel in the canvas of your life.",
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 20.sp
+                ),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            // Year picker pill
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.align(Alignment.CenterHorizontally)
+            // Year selector (Minimal, clean chevrons matching design)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                IconButton(
+                    onClick = { selectedYear -= 1 },
+                    modifier = Modifier.size(36.dp)
                 ) {
-                    IconButton(
-                        onClick = { selectedYear -= 1 },
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Previous Year",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    Text(
-                        text = selectedYear.toString(),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier.padding(horizontal = 24.dp)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "Previous Year",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
 
-                    IconButton(
-                        onClick = { selectedYear += 1 },
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Next Year",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                Text(
+                    text = selectedYear.toString(),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        letterSpacing = 1.sp
+                    )
+                )
+
+                IconButton(
+                    onClick = { selectedYear += 1 },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Next Year",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // View Mode Switcher
             Box(
@@ -189,39 +207,39 @@ fun YearInPixelsScreen(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Mood Legend Card
-            KisekiCard(
-                modifier = Modifier.fillMaxWidth()
+            // Mood Legend (Directly on canvas with exact uppercase labels from design)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceAround,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MoodLevel.entries.reversed().forEach { level ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .background(Constants.getMoodColorCompose(level), CircleShape)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = Constants.getMoodLabel(level),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
-                    }
+                    LegendItem(MoodLevel.AMAZING, "AMAZING")
+                    LegendItem(MoodLevel.GOOD, "GOOD")
+                    LegendItem(MoodLevel.NEUTRAL, "NEUTRAL")
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LegendItem(MoodLevel.BAD, "BAD")
+                    LegendItem(MoodLevel.TERRIBLE, "TERRIBLE")
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // Hairline separator below legend matching mockup
+            HorizontalDivider(
+                modifier = Modifier.fillMaxWidth(),
+                thickness = 0.8.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            )
+
+            Spacer(modifier = Modifier.height(26.dp))
 
             if (isLoading) {
                 Box(
@@ -230,20 +248,24 @@ fun YearInPixelsScreen(
                         .height(200.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(32.dp)
+                    )
                 }
             } else {
                 if (viewMode == PixelViewMode.MONTHLY) {
                     MonthlyPixelsView(
                         year = selectedYear,
                         pixelMap = pixelMap,
-                        onDayClick = onNavigateToDay
+                        onDayClick = { previewDate = it }
                     )
                 } else {
                     ContinuousPixelsView(
                         year = selectedYear,
                         pixelMap = pixelMap,
-                        onDayClick = onNavigateToDay
+                        onDayClick = { previewDate = it }
                     )
                 }
             }
@@ -251,73 +273,203 @@ fun YearInPixelsScreen(
             Spacer(modifier = Modifier.height(80.dp))
         }
     }
+
+    // Day Preview Bottom Sheet
+    if (previewDate != null) {
+        val date = previewDate!!
+        val pixel = pixelMap[date]
+        val moodLevel = pixel?.mood
+
+        ModalBottomSheet(
+            onDismissRequest = { previewDate = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+            ) {
+                Text(
+                    text = DateUtils.formatFullDate(date),
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (moodLevel != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .background(Constants.getMoodColorCompose(moodLevel), CircleShape)
+                        )
+                        Text(
+                            text = "Mood: ${Constants.getMoodLabel(moodLevel)}",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        )
+                        Text(
+                            text = "No mood logged",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                    }
+                }
+
+                if ((pixel?.entryCount ?: 0) > 0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "${pixel?.entryCount} memories · ${pixel?.wordCount ?: 0} words",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                KisekiButton(
+                    text = "View Day Details",
+                    onClick = {
+                        previewDate = null
+                        onNavigateToDay(date)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+    }
 }
 
+@Composable
+private fun LegendItem(level: MoodLevel, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Constants.getMoodColorCompose(level))
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        )
+    }
+}
+
+/**
+ * Monthly Pixels View:
+ * Matches Continuous view square size with 19 columns and 4.dp spacing,
+ * using slightly rounded corners (3.dp) for an elegant, cohesive tile look.
+ */
 @Composable
 private fun MonthlyPixelsView(
     year: Int,
     pixelMap: Map<String, DayPixel>,
     onDayClick: (String) -> Unit
 ) {
-    val emptyCellColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
+    // Solid flat unlogged color: visible against canvas, borderless, matching design
+    val emptyCellColor = if (MaterialTheme.colorScheme.background.red < 0.2f) {
+        Color(0xFF222630)
+    } else {
+        Color(0xFFE0E3E8)
+    }
+    val columns = 19
+    val gap = 4.dp
+    val cellShape = RoundedCornerShape(3.dp)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         for (monthIndex in 0 until 12) {
             val monthNum = monthIndex + 1
             val cal = Calendar.getInstance().apply {
                 set(Calendar.YEAR, year)
-                set(Calendar.MONTH, monthIndex)
                 set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.MONTH, monthIndex)
             }
             val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val numRows = (daysInMonth + columns - 1) / columns
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Month Label
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Month Label (JAN, FEB...)
                 Text(
                     text = MONTH_LABELS[monthIndex],
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.8.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
-                    modifier = Modifier.width(38.dp)
+                    modifier = Modifier.padding(bottom = 8.dp)
                 )
 
-                Spacer(modifier = Modifier.width(4.dp))
+                // Grid of slightly rounded pixel squares matching Continuous size across 2 rows
+                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                    for (row in 0 until numRows) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(gap),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (col in 0 until columns) {
+                                val dayNumber = row * columns + col + 1
+                                if (dayNumber <= daysInMonth) {
+                                    val dateStr = String.format("%04d-%02d-%02d", year, monthNum, dayNumber)
+                                    val pixel = pixelMap[dateStr]
+                                    val cellColor = if (pixel?.color != null) {
+                                        try {
+                                            Color(android.graphics.Color.parseColor(pixel.color))
+                                        } catch (_: Exception) {
+                                            emptyCellColor
+                                        }
+                                    } else if (pixel?.mood != null) {
+                                        Constants.getMoodColorCompose(pixel.mood)
+                                    } else {
+                                        emptyCellColor
+                                    }
 
-                // Days
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (day in 1..daysInMonth) {
-                        val dateStr = String.format("%04d-%02d-%02d", year, monthNum, day)
-                        val pixel = pixelMap[dateStr]
-                        val cellColor = if (pixel?.color != null) {
-                            try {
-                                Color(android.graphics.Color.parseColor(pixel.color))
-                            } catch (_: Exception) {
-                                emptyCellColor
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(1f)
+                                            .clip(cellShape)
+                                            .background(cellColor)
+                                            .clickable { onDayClick(dateStr) }
+                                    )
+                                } else {
+                                    // Empty slot maintaining grid alignment
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
-                        } else {
-                            emptyCellColor
                         }
-
-                        Box(
-                            modifier = Modifier
-                                .size(17.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(cellColor)
-                                .clickable { onDayClick(dateStr) }
-                        )
                     }
                 }
             }
@@ -331,7 +483,11 @@ private fun ContinuousPixelsView(
     pixelMap: Map<String, DayPixel>,
     onDayClick: (String) -> Unit
 ) {
-    val emptyCellColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
+    val emptyCellColor = if (MaterialTheme.colorScheme.background.red < 0.2f) {
+        Color(0xFF222630)
+    } else {
+        Color(0xFFE0E3E8)
+    }
 
     val allDays = remember(year) {
         val days = mutableListOf<String>()
@@ -351,16 +507,18 @@ private fun ContinuousPixelsView(
     }
 
     val columns = 19
+    val gap = 4.dp
+    val cellShape = RoundedCornerShape(3.dp)
     val rows = (allDays.size + columns - 1) / columns
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(gap)
     ) {
         for (row in 0 until rows) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(gap)
             ) {
                 for (col in 0 until columns) {
                     val index = row * columns + col
@@ -373,6 +531,8 @@ private fun ContinuousPixelsView(
                             } catch (_: Exception) {
                                 emptyCellColor
                             }
+                        } else if (pixel?.mood != null) {
+                            Constants.getMoodColorCompose(pixel.mood)
                         } else {
                             emptyCellColor
                         }
@@ -381,7 +541,7 @@ private fun ContinuousPixelsView(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
-                                .clip(RoundedCornerShape(3.dp))
+                                .clip(cellShape)
                                 .background(cellColor)
                                 .clickable { onDayClick(dateStr) }
                         )

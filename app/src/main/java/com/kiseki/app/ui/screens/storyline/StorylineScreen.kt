@@ -1,11 +1,11 @@
 package com.kiseki.app.ui.screens.storyline
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,6 +59,7 @@ import com.kiseki.app.domain.model.StorylineItem
 import com.kiseki.app.ui.components.DecryptedMediaThumbnail
 import com.kiseki.app.ui.components.KisekiCard
 import com.kiseki.app.ui.components.KisekiEmptyState
+import com.kiseki.app.ui.components.KisekiTagChip
 import com.kiseki.app.ui.theme.getDiaryTextStyle
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
@@ -94,15 +95,15 @@ fun StorylineScreen(
         loadStoryline()
     }
 
-    // Convert entries into StorylineItem hierarchy
+    // Convert entries into StorylineItem hierarchy with correct month number
     val storylineItems = remember(entries) {
         val items = mutableListOf<StorylineItem>()
         var lastYear = -1
         var lastMonth = -1
 
         for (entry in entries) {
-            val y = DateUtils.yearOf(entry.date).toIntOrNull() ?: 0
-            val m = DateUtils.monthOf(entry.date).toIntOrNull() ?: 0
+            val y = DateUtils.yearNumber(entry.date)
+            val m = DateUtils.monthNumber(entry.date)
 
             if (y != lastYear) {
                 items.add(StorylineItem.YearHeader(y))
@@ -127,17 +128,22 @@ fun StorylineScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { onNavigateToEditor(DateUtils.todayLocalDate(), null) },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = CircleShape
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "New Memory",
-                    modifier = Modifier.size(24.dp)
-                )
+            if (entries.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = { onNavigateToEditor(DateUtils.todayLocalDate(), null) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .size(54.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "New Memory",
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -159,21 +165,22 @@ fun StorylineScreen(
                     text = "STORYLINE",
                     style = MaterialTheme.typography.titleMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         letterSpacing = 2.sp
                     )
                 )
                 if (entries.isNotEmpty()) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = "${entries.size} memories",
+                            text = "${entries.size} ${if (entries.size == 1) "memory" else "memories"}",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium
                             ),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -184,7 +191,11 @@ fun StorylineScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(32.dp)
+                    )
                 }
             } else if (entries.isEmpty()) {
                 Box(
@@ -195,7 +206,7 @@ fun StorylineScreen(
                 ) {
                     KisekiEmptyState(
                         title = "No memories yet",
-                        message = "Every day holds something worth remembering. Tap + to write your first story.",
+                        message = "Every day holds something worth remembering. Capture your thoughts to begin your story.",
                         actionText = "Write a memory",
                         onActionClick = { onNavigateToEditor(DateUtils.todayLocalDate(), null) }
                     )
@@ -204,7 +215,7 @@ fun StorylineScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 80.dp)
+                    contentPadding = PaddingValues(bottom = 96.dp)
                 ) {
                     itemsIndexed(storylineItems) { _, item ->
                         when (item) {
@@ -236,20 +247,20 @@ private fun YearHeaderItem(year: Int) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = year.toString(),
-            style = MaterialTheme.typography.titleLarge.copy(
+            style = MaterialTheme.typography.headlineMedium.copy(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
         )
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(14.dp))
         HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            thickness = 0.8.dp,
             modifier = Modifier.weight(1f)
         )
     }
@@ -264,27 +275,27 @@ private fun MonthHeaderItem(year: Int, month: Int) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 28.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 28.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(12.dp)
+            color = if (isCurrent) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(8.dp)
         ) {
             Text(
                 text = monthName.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
-                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurface
                 ),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+            thickness = 0.8.dp,
             modifier = Modifier.weight(1f)
         )
     }
@@ -306,7 +317,8 @@ private fun StorylineEntryCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .height(IntrinsicSize.Min)
+            .padding(horizontal = 18.dp)
     ) {
         // Continuous Timeline vertical line & dot column
         Box(
@@ -315,25 +327,21 @@ private fun StorylineEntryCard(
                 .fillMaxHeight(),
             contentAlignment = Alignment.TopCenter
         ) {
-            // Timeline line
+            // Connected vertical line
             Box(
                 modifier = Modifier
-                    .width(2.dp)
+                    .width(1.5.dp)
                     .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             )
 
-            // Timeline dot
+            // Timeline node dot
             Box(
                 modifier = Modifier
-                    .padding(top = 18.dp)
-                    .size(if (isFirstEntry) 12.dp else 8.dp)
-                    .then(
-                        if (isFirstEntry) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                        else Modifier
-                    )
+                    .padding(top = 16.dp)
+                    .size(if (isFirstEntry) 10.dp else 8.dp)
                     .background(
-                        if (isFirstEntry) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        if (isFirstEntry) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         CircleShape
                     )
             )
@@ -343,14 +351,15 @@ private fun StorylineEntryCard(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(bottom = 20.dp)
+                .padding(bottom = 16.dp)
         ) {
             // Timestamp header
             Text(
                 text = DateUtils.formatRelativeTime(entry.date),
                 style = MaterialTheme.typography.labelSmall.copy(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp
+                    fontSize = 11.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
                 ),
                 modifier = Modifier.padding(bottom = 6.dp)
             )
@@ -366,7 +375,7 @@ private fun StorylineEntryCard(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(180.dp)
+                                .height(160.dp)
                         ) {
                             DecryptedMediaThumbnail(
                                 media = heroMedia,
@@ -387,7 +396,7 @@ private fun StorylineEntryCard(
                                                 colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))
                                             )
                                         )
-                                        .padding(16.dp)
+                                        .padding(14.dp)
                                 ) {
                                     Text(
                                         text = entry.title,
@@ -401,16 +410,16 @@ private fun StorylineEntryCard(
                         }
                     }
 
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(modifier = Modifier.padding(14.dp)) {
                         // Title if no media hero banner
                         if (heroMedia == null && !entry.title.isNullOrBlank()) {
                             Text(
                                 text = entry.title,
                                 style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
-                                modifier = Modifier.padding(bottom = 8.dp)
+                                modifier = Modifier.padding(bottom = 6.dp)
                             )
                         }
 
@@ -419,23 +428,23 @@ private fun StorylineEntryCard(
                         if (cleanBody.isNotBlank()) {
                             if (isQuote) {
                                 Row(
-                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    modifier = Modifier.padding(vertical = 2.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.FormatQuote,
                                         contentDescription = "Quote",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = cleanBody,
                                         style = getDiaryTextStyle(diaryFont).copy(
                                             fontStyle = FontStyle.Italic,
                                             color = MaterialTheme.colorScheme.onSurface,
-                                            fontSize = 15.sp,
-                                            lineHeight = 22.sp
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp
                                         ),
                                         maxLines = 4,
                                         overflow = TextOverflow.Ellipsis
@@ -465,7 +474,7 @@ private fun StorylineEntryCard(
                                         sessionKeyHolder = viewModel.sessionKeyHolder,
                                         storage = viewModel.storage,
                                         modifier = Modifier
-                                            .size(48.dp)
+                                            .size(44.dp)
                                             .clip(RoundedCornerShape(8.dp)),
                                         contentScale = ContentScale.Crop
                                     )
@@ -474,7 +483,7 @@ private fun StorylineEntryCard(
                                     Surface(
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.size(48.dp)
+                                        modifier = Modifier.size(44.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Text(
@@ -492,26 +501,14 @@ private fun StorylineEntryCard(
 
                         // Tags & stats row
                         if (entry.tags.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                entry.tags.take(3).forEach { tag ->
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Text(
-                                            text = "#${tag.name}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontSize = 10.sp
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
+                                for (tag in entry.tags.take(3)) {
+                                    KisekiTagChip(name = tag.name)
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                                 val words = DateUtils.countWords(entry.body)
@@ -519,6 +516,7 @@ private fun StorylineEntryCard(
                                     text = "$words words",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         color = MaterialTheme.colorScheme.outline,
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                         fontSize = 10.sp
                                     )
                                 )

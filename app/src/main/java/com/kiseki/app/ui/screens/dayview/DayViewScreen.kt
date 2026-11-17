@@ -1,5 +1,6 @@
 package com.kiseki.app.ui.screens.dayview
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,14 +26,15 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,15 +48,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kiseki.app.domain.model.Constants
 import com.kiseki.app.domain.model.DailySummary
 import com.kiseki.app.domain.model.JournalEntry
+import com.kiseki.app.domain.model.MoodLevel
 import com.kiseki.app.ui.components.DecryptedThumbnail
+import com.kiseki.app.ui.components.KisekiButton
 import com.kiseki.app.ui.components.KisekiCard
 import com.kiseki.app.ui.components.KisekiEmptyState
+import com.kiseki.app.ui.components.KisekiOutlinedButton
+import com.kiseki.app.ui.components.KisekiTagChip
+import com.kiseki.app.ui.components.MarkdownView
+import com.kiseki.app.ui.theme.MoodColors
+import com.kiseki.app.ui.theme.getDiaryTextStyle
 import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
@@ -80,15 +88,20 @@ fun DayViewScreen(
     val customFont = getFontFamily(diaryFont)
 
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
+    var dayMood by remember { mutableStateOf<MoodLevel?>(null) }
     var summary by remember { mutableStateOf<DailySummary?>(null) }
+
+    var entryToDelete by remember { mutableStateOf<JournalEntry?>(null) }
 
     fun refreshDay() {
         scope.launch(Dispatchers.IO) {
             val list = viewModel.journalRepo.findByDate(currentDate)
             val sum = viewModel.summaryRepo.findByDate(currentDate)
+            val moodRecord = viewModel.moodRepo.findByDate(currentDate)
             withContext(Dispatchers.Main) {
                 entries = list
                 summary = sum
+                dayMood = moodRecord?.mood ?: sum?.mood
             }
         }
     }
@@ -105,22 +118,26 @@ fun DayViewScreen(
         // Top Header Bar
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
+            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .height(60.dp)
-                    .padding(horizontal = 4.dp),
+                    .height(56.dp)
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(40.dp)
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onSurface
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
@@ -132,12 +149,13 @@ fun DayViewScreen(
                 ) {
                     IconButton(
                         onClick = { currentDate = DateUtils.addDays(currentDate, -1) },
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ChevronLeft,
                             contentDescription = "Previous Day",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
@@ -145,28 +163,29 @@ fun DayViewScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clickable(enabled = currentDate != today) { currentDate = today }
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = 4.dp)
                     ) {
                         Text(
                             text = DateUtils.formatDate(currentDate),
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         )
                         if (currentDate == today) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = RoundedCornerShape(4.dp)
+                                color = MaterialTheme.colorScheme.surfaceBright,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Text(
                                     text = "TODAY",
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 8.sp,
+                                        fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        letterSpacing = 0.5.sp
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        letterSpacing = 0.6.sp
                                     ),
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
@@ -177,146 +196,194 @@ fun DayViewScreen(
                     IconButton(
                         onClick = { if (canGoNext) currentDate = DateUtils.addDays(currentDate, 1) },
                         enabled = canGoNext,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = "Next Day",
-                            tint = if (canGoNext) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outlineVariant
+                            tint = if (canGoNext) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
+                // Balance with Today button or empty space
                 if (currentDate != today) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(8.dp),
+                    Text(
+                        text = "Today",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        ),
                         modifier = Modifier
                             .clickable { currentDate = today }
-                            .padding(end = 8.dp)
-                    ) {
-                        Text(
-                            text = "Today",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            ),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
+                            .padding(end = 10.dp)
+                    )
                 } else {
-                    Spacer(modifier = Modifier.width(48.dp))
+                    Spacer(modifier = Modifier.width(40.dp))
                 }
             }
         }
 
-        // Mood Badge if set
-        summary?.mood?.let { moodLevel ->
-            val moodColor = summary?.color?.let {
-                try {
-                    Color(android.graphics.Color.parseColor(it))
-                } catch (_: Exception) {
-                    MaterialTheme.colorScheme.primary
-                }
-            } ?: MaterialTheme.colorScheme.primary
-
-            KisekiCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
+        // Daily Summary Pill Bar
+        if (dayMood != null || (summary?.wordCount ?: 0) > 0 || entries.isNotEmpty()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .background(moodColor, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = Constants.getMoodLabel(moodLevel),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    if ((summary?.wordCount ?: 0) > 0) {
+                    // Mood
+                    if (dayMood != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .background(Constants.getMoodColorCompose(dayMood!!), CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = Constants.getMoodLabel(dayMood!!),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            )
+                        }
+                    } else {
                         Text(
-                            text = "${summary?.wordCount} words",
+                            text = "No mood logged",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFamily = FontFamily.Monospace
+                                color = MaterialTheme.colorScheme.outline
                             )
                         )
                     }
+
+                    // Words & Entries stats
+                    val totalWords = entries.sumOf { it.wordCount }
+                    Text(
+                        text = "${entries.size} ${if (entries.size == 1) "entry" else "entries"} · $totalWords words",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
+                        )
+                    )
                 }
             }
         }
 
-        // Main List Content
+        // Main Content List
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = 8.dp,
-                bottom = 48.dp
+                top = 16.dp,
+                bottom = 80.dp
             )
         ) {
             if (entries.isEmpty()) {
                 item {
                     KisekiEmptyState(
-                        title = "Nothing written yet",
-                        message = "Capture your thoughts, reflections, or moments for this day.",
-                        actionText = "Write something",
+                        title = "Nothing written for this day",
+                        message = "Capture your thoughts, reflections, or moments for this date.",
+                        actionText = "Write an entry",
                         onActionClick = { onNavigateToEditor(currentDate, null) },
-                        modifier = Modifier.padding(vertical = 48.dp)
+                        modifier = Modifier.padding(vertical = 40.dp)
                     )
                 }
             } else {
                 items(entries, key = { it.id }) { entry ->
+                    val timeStr = DateUtils.formatEntryTime(entry.createdAt)
+
                     KisekiCard(
-                        onClick = { onNavigateToEditor(currentDate, entry.id) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 14.dp)
+                            .padding(bottom = 16.dp)
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
+                            // Card Top Bar: Timestamp and Actions
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (timeStr.isNotEmpty()) {
+                                    Text(
+                                        text = timeStr,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.sp
+                                        )
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.width(1.dp))
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = { onNavigateToEditor(currentDate, entry.id) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit entry",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { entryToDelete = entry },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete entry",
+                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Title if present
                             if (!entry.title.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = entry.title,
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = customFont,
                                         color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    modifier = Modifier.padding(bottom = 6.dp)
+                                    )
                                 )
                             }
 
-                            val cleanBody = entry.body.replace("""(?:\s*#[a-zA-Z0-9_\u0080-\uFFFF-]+)+$""".toRegex(), "").trim()
-                            if (cleanBody.isNotEmpty()) {
-                                Text(
-                                    text = cleanBody,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontFamily = customFont,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = 22.sp
-                                    ),
-                                    maxLines = 5,
-                                    overflow = TextOverflow.Ellipsis
+                            // Body
+                            val cleanBody = entry.body.replace(Regex("(?:\\s*#[a-zA-Z0-9_-]+)+$"), "").trim()
+                            if (cleanBody.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                MarkdownView(
+                                    content = cleanBody,
+                                    diaryFont = diaryFont
                                 )
                             }
 
-                            // Attached Media Row
+                            // Media Carousel if present
                             if (entry.media.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(14.dp))
                                 LazyRow(
-                                    modifier = Modifier.padding(top = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     items(entry.media, key = { it.id }) { m ->
@@ -324,7 +391,7 @@ fun DayViewScreen(
                                             media = m,
                                             vaultStorage = viewModel.storage,
                                             masterKey = viewModel.sessionKeyHolder.masterKey,
-                                            size = 84.dp
+                                            size = 80.dp
                                         )
                                     }
                                 }
@@ -332,70 +399,63 @@ fun DayViewScreen(
 
                             // Tags
                             if (entry.tags.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Row(
-                                    modifier = Modifier.padding(top = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     for (t in entry.tags) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            shape = RoundedCornerShape(9999.dp),
-                                            modifier = Modifier.clickable { onNavigateToSearchWithTag(t.name) }
-                                        ) {
-                                            Text(
-                                                text = "#${t.name.lowercase()}",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                ),
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
+                                        KisekiTagChip(
+                                            name = t.name.lowercase(),
+                                            onClick = { onNavigateToSearchWithTag(t.name) }
+                                        )
                                     }
                                 }
                             }
-
-                            // Metadata
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "${entry.wordCount} words" +
-                                        (if (entry.media.isNotEmpty()) " · 📷 ${entry.media.size}" else "") +
-                                        " · ${entry.entryType.value}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = MaterialTheme.colorScheme.outline,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            )
                         }
                     }
                 }
 
                 item {
-                    // Add Another Entry Button
-                    OutlinedButton(
-                        onClick = { onNavigateToEditor(currentDate, null) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Add another entry",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    KisekiOutlinedButton(
+                        text = "Add another entry",
+                        icon = Icons.Default.Add,
+                        onClick = { onNavigateToEditor(currentDate, null) }
+                    )
                 }
             }
         }
+    }
+
+    // Delete Confirmation Dialog
+    if (entryToDelete != null) {
+        val entry = entryToDelete!!
+        AlertDialog(
+            onDismissRequest = { entryToDelete = null },
+            title = { Text("Delete Memory?") },
+            text = { Text("Are you sure you want to delete this memory? This cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch(Dispatchers.IO) {
+                            viewModel.journalRepo.deleteEntry(entry.id)
+                            viewModel.summaryRepo.refresh(currentDate)
+                            withContext(Dispatchers.Main) {
+                                entryToDelete = null
+                                refreshDay()
+                            }
+                        }
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { entryToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

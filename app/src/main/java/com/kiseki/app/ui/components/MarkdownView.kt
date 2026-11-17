@@ -10,21 +10,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kiseki.app.domain.model.Constants.DiaryFont
-import com.kiseki.app.ui.theme.KisekiColors
 import com.kiseki.app.ui.theme.getFontFamily
 
 @Composable
@@ -48,9 +46,9 @@ fun MarkdownView(
                         text = parseInlineMarkdown(trimmed.removePrefix("### ")),
                         fontFamily = fontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 18.sp,
-                        lineHeight = 26.sp,
-                        color = KisekiColors.Primary,
+                        fontSize = 17.sp,
+                        lineHeight = 24.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
                     )
                 }
@@ -59,9 +57,9 @@ fun MarkdownView(
                         text = parseInlineMarkdown(trimmed.removePrefix("## ")),
                         fontFamily = fontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        lineHeight = 28.sp,
-                        color = KisekiColors.Primary,
+                        fontSize = 19.sp,
+                        lineHeight = 26.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
                     )
                 }
@@ -70,9 +68,9 @@ fun MarkdownView(
                         text = parseInlineMarkdown(trimmed.removePrefix("# ")),
                         fontFamily = fontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 24.sp,
-                        lineHeight = 32.sp,
-                        color = KisekiColors.Primary,
+                        fontSize = 22.sp,
+                        lineHeight = 30.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                     )
                 }
@@ -86,8 +84,8 @@ fun MarkdownView(
                         Box(
                             modifier = Modifier
                                 .width(3.dp)
-                                .height(24.dp)
-                                .background(KisekiColors.Outline, RoundedCornerShape(2.dp))
+                                .height(22.dp)
+                                .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp))
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
@@ -96,31 +94,36 @@ fun MarkdownView(
                             fontStyle = FontStyle.Italic,
                             fontSize = 15.sp,
                             lineHeight = 22.sp,
-                            color = KisekiColors.OnSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
-                    // Bullet list
-                    Row(modifier = Modifier.padding(vertical = 2.dp, horizontal = 4.dp)) {
-                        Text("• ", color = KisekiColors.Outline, fontSize = 16.sp)
+                    // Bullet list item
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Text("• ", color = MaterialTheme.colorScheme.outline, fontSize = 16.sp)
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = parseInlineMarkdown(trimmed.substring(2)),
                             fontFamily = fontFamily,
                             fontSize = 15.sp,
                             lineHeight = 22.sp,
-                            color = KisekiColors.OnSurface
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
-                trimmed == "---" || trimmed == "***" -> {
-                    // Divider
+                trimmed.startsWith("---") || trimmed.startsWith("***") -> {
+                    // Horizontal rule
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(1.dp)
-                            .padding(vertical = 12.dp)
-                            .background(KisekiColors.OutlineVariant.copy(alpha = 0.4f))
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            .padding(vertical = 8.dp)
                     )
                 }
                 trimmed.isEmpty() -> {
@@ -133,7 +136,7 @@ fun MarkdownView(
                         fontFamily = fontFamily,
                         fontSize = 15.sp,
                         lineHeight = 24.sp,
-                        color = KisekiColors.OnSurface,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(vertical = 2.dp)
                     )
                 }
@@ -144,56 +147,63 @@ fun MarkdownView(
 }
 
 /**
- * Parses bold (**text**), italic (*text*), strikethrough (~~text~~), inline code (`code`), and hashtags (#tag).
+ * Lightweight inline markdown parser for bold (**text**), italic (*text*),
+ * strikethrough (~~text~~), inline code (`code`), and tags (#tag).
  */
-fun parseInlineMarkdown(text: String): AnnotatedString {
+@Composable
+private fun parseInlineMarkdown(text: String): AnnotatedString {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val outline = MaterialTheme.colorScheme.outline
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+
     return buildAnnotatedString {
         var cursor = 0
-        val regex = Regex("""(\*\*(.+?)\*\*|\*(.+?)\*|~~(.+?)~~|`(.+?)`|#([a-zA-Z0-9_\u0080-\uFFFF-]+))""")
+        val regex = Regex("""(\*\*(.+?)\*\*|\*(.+?)\*|~~(.+?)~~|`(.+?)`|(#[a-zA-Z0-9_\u0080-\uFFFF-]+))""")
         val matches = regex.findAll(text)
 
         for (match in matches) {
-            val range = match.range
-            if (range.first > cursor) {
-                append(text.substring(cursor, range.first))
+            val start = match.range.first
+            val end = match.range.last + 1
+
+            if (start > cursor) {
+                append(text.substring(cursor, start))
             }
 
             val fullMatch = match.value
             when {
                 fullMatch.startsWith("**") && fullMatch.endsWith("**") -> {
                     val inner = fullMatch.substring(2, fullMatch.length - 2)
-                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = KisekiColors.Primary))
+                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = onSurface))
                     append(inner)
                     pop()
                 }
                 fullMatch.startsWith("*") && fullMatch.endsWith("*") -> {
                     val inner = fullMatch.substring(1, fullMatch.length - 1)
-                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic, color = onSurface))
                     append(inner)
                     pop()
                 }
                 fullMatch.startsWith("~~") && fullMatch.endsWith("~~") -> {
                     val inner = fullMatch.substring(2, fullMatch.length - 2)
-                    pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = KisekiColors.Outline))
+                    pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = outline))
                     append(inner)
                     pop()
                 }
                 fullMatch.startsWith("`") && fullMatch.endsWith("`") -> {
                     val inner = fullMatch.substring(1, fullMatch.length - 1)
-                    pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = KisekiColors.SurfaceContainerHigh, color = KisekiColors.Secondary))
-                    append(" $inner ")
+                    pushStyle(SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = surfaceHigh, color = onSurface))
+                    append(inner)
                     pop()
                 }
                 fullMatch.startsWith("#") -> {
-                    pushStyle(SpanStyle(color = KisekiColors.Secondary, fontWeight = FontWeight.Medium))
+                    pushStyle(SpanStyle(color = onSurfaceVariant, fontWeight = FontWeight.Medium))
                     append(fullMatch)
                     pop()
                 }
-                else -> {
-                    append(fullMatch)
-                }
+                else -> append(fullMatch)
             }
-            cursor = range.last + 1
+            cursor = end
         }
 
         if (cursor < text.length) {

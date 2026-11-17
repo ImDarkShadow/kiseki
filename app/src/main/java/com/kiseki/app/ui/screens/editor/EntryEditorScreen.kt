@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -96,6 +97,7 @@ import com.kiseki.app.domain.model.MediaType
 import com.kiseki.app.domain.model.MoodLevel
 import com.kiseki.app.ui.components.DecryptedMediaThumbnail
 import com.kiseki.app.ui.components.KisekiSegmentedControl
+import com.kiseki.app.ui.components.KisekiTagChip
 import com.kiseki.app.ui.components.MarkdownView
 import com.kiseki.app.ui.components.MoodSelectorRow
 import com.kiseki.app.ui.components.StackedMediaCarousel
@@ -449,14 +451,14 @@ fun EntryEditorScreen(
                         if (isSaving) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = "Save",
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -468,10 +470,10 @@ fun EntryEditorScreen(
         },
         bottomBar = {
             if (viewMode == ViewMode.EDIT) {
-                // Formatting toolbar that floats above soft keyboard
+                // Formatting toolbar that floats cleanly above soft keyboard
                 Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 2.dp,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .imePadding()
@@ -480,7 +482,7 @@ fun EntryEditorScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -490,18 +492,18 @@ fun EntryEditorScreen(
                         ) {
                             IconButton(
                                 onClick = { showMediaSheet = true },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(42.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.AddPhotoAlternate,
                                     contentDescription = "Attach Media",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("**", "**", "bold") },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(42.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FormatBold,
@@ -512,7 +514,7 @@ fun EntryEditorScreen(
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("*", "*", "italic") },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(42.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FormatItalic,
@@ -523,7 +525,7 @@ fun EntryEditorScreen(
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("~~", "~~", "text") },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(42.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FormatStrikethrough,
@@ -534,7 +536,7 @@ fun EntryEditorScreen(
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("\n## ", "\n", "Heading") },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(42.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Title,
@@ -545,7 +547,7 @@ fun EntryEditorScreen(
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("\n> ", "\n", "Quote") },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(42.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.FormatQuote,
@@ -556,7 +558,7 @@ fun EntryEditorScreen(
                             }
                             IconButton(
                                 onClick = { applyInlineFormat("\n- ", "\n", "List item") },
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(42.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
@@ -566,15 +568,6 @@ fun EntryEditorScreen(
                                 )
                             }
                         }
-
-                        val words = DateUtils.countWords(bodyValue.text)
-                        Text(
-                            text = "$words w",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            ),
-                            modifier = Modifier.padding(end = 12.dp)
-                        )
                     }
                 }
             }
@@ -755,55 +748,26 @@ fun EntryEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     selectedTags.forEach { tag ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "#$tag",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Remove tag",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clickable {
-                                            selectedTags = selectedTags.filter { it != tag }
-                                        }
-                                )
+                        KisekiTagChip(
+                            name = tag,
+                            isSelected = true,
+                            onRemove = {
+                                selectedTags = selectedTags.filter { it != tag }
                             }
-                        }
+                        )
                     }
 
                     SUGGESTED_TAGS.filter { !selectedTags.contains(it) }.forEach { suggestion ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Text(
-                                text = "+ #$suggestion",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier
-                                    .clickable {
-                                        selectedTags = selectedTags + suggestion
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                        }
+                        KisekiTagChip(
+                            name = suggestion,
+                            onClick = {
+                                selectedTags = selectedTags + suggestion
+                            }
+                        )
                     }
                 }
 

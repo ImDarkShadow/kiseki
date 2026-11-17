@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,8 +109,8 @@ fun DecryptedThumbnail(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(12.dp))
-            .background(KisekiColors.SurfaceContainer)
-            .border(1.dp, KisekiColors.OutlineVariant.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
             .clickable {
                 if (onClick != null) {
                     onClick()
@@ -139,7 +140,7 @@ fun DecryptedThumbnail(
                 modifier = Modifier
                     .size(24.dp)
                     .align(Alignment.Center),
-                color = KisekiColors.Primary,
+                color = MaterialTheme.colorScheme.primary,
                 strokeWidth = 2.dp
             )
         }
@@ -293,7 +294,7 @@ fun StackedMediaCarousel(
                     .align(Alignment.BottomCenter)
                     .offset(y = 6.dp)
                     .padding(horizontal = 24.dp)
-                    .background(KisekiColors.SurfaceContainer, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
             )
             Box(
                 modifier = Modifier
@@ -302,7 +303,7 @@ fun StackedMediaCarousel(
                     .align(Alignment.BottomCenter)
                     .offset(y = 3.dp)
                     .padding(horizontal = 12.dp)
-                    .background(KisekiColors.SurfaceContainerHighest, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
             )
         }
 
@@ -310,7 +311,7 @@ fun StackedMediaCarousel(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF141414))
+                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                 .clickable {
                     if (currentMedia.mediaType == MediaType.VIDEO && masterKey != null) {
                         playVideo(context, vaultStorage, currentMedia, masterKey)
@@ -331,7 +332,7 @@ fun StackedMediaCarousel(
                     modifier = Modifier
                         .size(32.dp)
                         .align(Alignment.Center),
-                    color = KisekiColors.Primary
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
 
