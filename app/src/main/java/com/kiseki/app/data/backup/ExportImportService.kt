@@ -22,6 +22,7 @@ data class BackupMetadata(
     val entryCount: Int = 0,
     val moodCount: Int = 0,
     val mediaCount: Int = 0,
+    val canAutoDecryptWithSessionKey: Boolean = false,
     val payload: JSONObject? = null
 )
 
@@ -136,7 +137,7 @@ class ExportImportService(
 
         val jsonBytes = dataPayload.toString().toByteArray(Charsets.UTF_8)
 
-        val (key, saltHex) = if (!password.isNullOrBlank()) {
+        val (key, saltHex, isCustomPassword) = if (!password.isNullOrBlank()) {
             val salt = CryptoEngine.randomBytes(32)
             val derived = CryptoEngine.argon2id(
                 password = password,
@@ -146,18 +147,33 @@ class ExportImportService(
                 parallelism = Constants.ARGON2_PARALLELISM,
                 outputLengthBytes = Constants.ARGON2_KEY_LEN_BYTES
             )
-            Pair(derived, CryptoEngine.bytesToHex(salt))
+            Triple(derived, CryptoEngine.bytesToHex(salt), true)
         } else {
-            Pair(sessionKeyHolder.masterKey, null)
+            val currentSaltHex = try {
+                if (storage.metaFile.exists()) {
+                    JSONObject(storage.metaFile.readText(Charsets.UTF_8))
+                        .optJSONObject("kdf")
+                        ?.optString("saltHex")
+                        ?.takeIf { it.isNotEmpty() }
+                } else null
+            } catch (_: Exception) {
+                null
+            }
+            Triple(sessionKeyHolder.masterKey, currentSaltHex, false)
         }
 
-        val encryptedBlob = CryptoEngine.encryptBytes(jsonBytes, key)
+        val encryptedBlob = try {
+            CryptoEngine.encryptBytes(jsonBytes, key)
+        } finally {
+            if (isCustomPassword) key.fill(0)
+        }
 
         val envelope = JSONObject().apply {
             put("format", "kiseki_vault_backup")
             put("version", 1)
             put("exportedAt", dataPayload.getString("exportedAt"))
             if (saltHex != null) put("saltHex", saltHex)
+            put("usesMasterKey", !isCustomPassword)
             put("encryptedPayloadBase64", Base64.encodeToString(encryptedBlob, Base64.NO_WRAP))
         }
 
@@ -235,10 +251,16 @@ class ExportImportService(
             put("version", 1)
             put("exportedAt", DateUtils.nowISO())
 
-            val tables = listOf("entries", "moods", "tags", "entry_tags", "media")
-            for (t in tables) {
+            val activeQueries = mapOf(
+                "entries" to "SELECT * FROM entries WHERE deletedAt IS NULL ORDER BY date ASC, createdAt ASC",
+                "moods" to "SELECT * FROM moods WHERE deletedAt IS NULL ORDER BY date ASC",
+                "tags" to "SELECT * FROM tags WHERE deletedAt IS NULL",
+                "entry_tags" to "SELECT et.* FROM entry_tags et JOIN entries e ON e.id = et.entryId JOIN tags t ON t.id = et.tagId WHERE e.deletedAt IS NULL AND t.deletedAt IS NULL",
+                "media" to "SELECT m.* FROM media m JOIN entries e ON e.id = m.entryId WHERE m.deletedAt IS NULL AND e.deletedAt IS NULL"
+            )
+            for ((table, sql) in activeQueries) {
                 val arr = JSONArray()
-                val cur = db.rawQuery("SELECT * FROM $t", null)
+                val cur = db.rawQuery(sql, null)
                 cur.use {
                     while (it.moveToNext()) {
                         val obj = JSONObject()
@@ -249,7 +271,7 @@ class ExportImportService(
                         arr.put(obj)
                     }
                 }
-                put(t, arr)
+                put(table, arr)
             }
         }
 
@@ -263,9 +285,12 @@ class ExportImportService(
         val json = JSONObject(content)
 
         if (json.optString("format") == "kiseki_vault_backup" && json.has("encryptedPayloadBase64")) {
+            val saltHex = json.optString("saltHex", "")
+            val usesMasterKey = json.optBoolean("usesMasterKey", saltHex.isEmpty())
             return BackupMetadata(
                 isEncrypted = true,
-                exportedAt = if (json.has("exportedAt")) json.getString("exportedAt") else null
+                exportedAt = if (json.has("exportedAt")) json.getString("exportedAt") else null,
+                canAutoDecryptWithSessionKey = usesMasterKey || saltHex.isEmpty()
             )
         }
 
@@ -295,9 +320,10 @@ class ExportImportService(
         val encryptedBlob = Base64.decode(encryptedB64, Base64.NO_WRAP)
         val saltHex = json.optString("saltHex", "")
 
-        val key: ByteArray = if (saltHex.isNotEmpty()) {
-            if (password.isNullOrBlank()) throw IllegalArgumentException("Password required to decrypt this backup.")
+        var derivedTemporary = false
+        val key: ByteArray = if (saltHex.isNotEmpty() && !password.isNullOrBlank()) {
             val salt = CryptoEngine.hexToBytes(saltHex)
+            derivedTemporary = true
             CryptoEngine.argon2id(
                 password = password,
                 salt = salt,
@@ -306,22 +332,25 @@ class ExportImportService(
                 parallelism = Constants.ARGON2_PARALLELISM,
                 outputLengthBytes = Constants.ARGON2_KEY_LEN_BYTES
             )
+        } else if (saltHex.isEmpty() && !password.isNullOrBlank()) {
+            derivedTemporary = true
+            CryptoEngine.argon2id(
+                password = password,
+                salt = ByteArray(0),
+                memoryCostKB = Constants.ARGON2_MEMORY_KB,
+                timeCost = Constants.ARGON2_TIME_COST,
+                parallelism = Constants.ARGON2_PARALLELISM,
+                outputLengthBytes = Constants.ARGON2_KEY_LEN_BYTES
+            )
         } else {
-            if (!password.isNullOrBlank()) {
-                CryptoEngine.argon2id(
-                    password = password,
-                    salt = ByteArray(0),
-                    memoryCostKB = Constants.ARGON2_MEMORY_KB,
-                    timeCost = Constants.ARGON2_TIME_COST,
-                    parallelism = Constants.ARGON2_PARALLELISM,
-                    outputLengthBytes = Constants.ARGON2_KEY_LEN_BYTES
-                )
-            } else {
-                sessionKeyHolder.masterKey
-            }
+            sessionKeyHolder.masterKey
         }
 
-        val decryptedBytes = CryptoEngine.decryptBytes(encryptedBlob, key)
+        val decryptedBytes = try {
+            CryptoEngine.decryptBytes(encryptedBlob, key)
+        } finally {
+            if (derivedTemporary) key.fill(0)
+        }
         val decryptedJson = JSONObject(String(decryptedBytes, Charsets.UTF_8))
         val entriesArr = decryptedJson.optJSONArray("entries")
         val moodsArr = decryptedJson.optJSONArray("moods")
@@ -342,14 +371,25 @@ class ExportImportService(
         val entries = payload.optJSONArray("entries") ?: JSONArray()
         val moods = payload.optJSONArray("moods") ?: JSONArray()
         val tags = payload.optJSONArray("tags") ?: JSONArray()
-        val entryTags = payload.optJSONArray("entryTags") ?: JSONArray()
+        val entryTags = payload.optJSONArray("entryTags")
+            ?: payload.optJSONArray("entry_tags")
+            ?: JSONArray()
         val media = payload.optJSONArray("media") ?: JSONArray()
 
         val affectedDates = mutableSetOf<String>()
         val mediaDir = storage.mediaDir
+        val knownEntryIds = mutableSetOf<String>()
+        val tagIdRemap = mutableMapOf<String, String>()
 
         db.beginTransaction()
         try {
+            // Seed knownEntryIds with existing entries in DB
+            db.rawQuery("SELECT id FROM entries", null).use { cur ->
+                while (cur.moveToNext()) {
+                    knownEntryIds.add(cur.getString(0))
+                }
+            }
+
             // 1. entries
             for (i in 0 until entries.length()) {
                 val e = entries.getJSONObject(i)
@@ -357,6 +397,7 @@ class ExportImportService(
                 val date = e.optString("date")
                 if (id.isEmpty() || date.isEmpty()) continue
                 affectedDates.add(date)
+                knownEntryIds.add(id)
 
                 val values = android.content.ContentValues().apply {
                     put("id", id)
@@ -386,13 +427,16 @@ class ExportImportService(
                 if (id.isEmpty() || date.isEmpty() || mood <= 0) continue
                 affectedDates.add(date)
 
+                val rawEntryId = if (m.has("entryId") && !m.isNull("entryId")) m.getString("entryId") else null
+                val validEntryId = rawEntryId?.takeIf { knownEntryIds.contains(it) }
+
                 val values = android.content.ContentValues().apply {
                     put("id", id)
                     put("date", date)
                     put("mood", mood)
-                    put("color", m.optString("color", "#43A047"))
+                    put("color", m.optString("color", "#22C55E"))
                     put("note", if (m.has("note") && !m.isNull("note")) m.getString("note") else null)
-                    put("entryId", if (m.has("entryId") && !m.isNull("entryId")) m.getString("entryId") else null)
+                    put("entryId", validEntryId)
                     put("createdAt", m.optString("createdAt", DateUtils.nowISO()))
                     put("updatedAt", m.optString("updatedAt", DateUtils.nowISO()))
                     if (m.has("deletedAt") && !m.isNull("deletedAt")) {
@@ -404,11 +448,11 @@ class ExportImportService(
                 db.insertWithOnConflict("moods", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
 
-            // 3. tags
+            // 3. tags (resolve existing tag ID by unique name to prevent FK errors in entry_tags)
             for (i in 0 until tags.length()) {
                 val t = tags.getJSONObject(i)
                 val id = t.optString("id")
-                val name = t.optString("name")
+                val name = t.optString("name").trim().lowercase()
                 if (id.isEmpty() || name.isEmpty()) continue
 
                 val values = android.content.ContentValues().apply {
@@ -424,18 +468,25 @@ class ExportImportService(
                     }
                 }
                 db.insertWithOnConflict("tags", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+
+                db.rawQuery("SELECT id FROM tags WHERE name = ? LIMIT 1", arrayOf(name)).use { cur ->
+                    if (cur.moveToFirst()) {
+                        tagIdRemap[id] = cur.getString(0)
+                    }
+                }
             }
 
             // 4. entry_tags
             for (i in 0 until entryTags.length()) {
                 val et = entryTags.getJSONObject(i)
                 val entryId = et.optString("entryId")
-                val tagId = et.optString("tagId")
-                if (entryId.isEmpty() || tagId.isEmpty()) continue
+                val backupTagId = et.optString("tagId")
+                val resolvedTagId = tagIdRemap[backupTagId] ?: backupTagId
+                if (entryId.isEmpty() || resolvedTagId.isEmpty() || !knownEntryIds.contains(entryId)) continue
 
                 val values = android.content.ContentValues().apply {
                     put("entryId", entryId)
-                    put("tagId", tagId)
+                    put("tagId", resolvedTagId)
                     put("createdAt", et.optString("createdAt", DateUtils.nowISO()))
                 }
                 db.insertWithOnConflict("entry_tags", null, values, SQLiteDatabase.CONFLICT_IGNORE)
@@ -447,7 +498,7 @@ class ExportImportService(
                 val id = med.optString("id")
                 val entryId = med.optString("entryId")
                 val fileName = med.optString("fileName")
-                if (id.isEmpty() || entryId.isEmpty() || fileName.isEmpty()) continue
+                if (id.isEmpty() || entryId.isEmpty() || fileName.isEmpty() || !knownEntryIds.contains(entryId)) continue
 
                 val values = android.content.ContentValues().apply {
                     put("id", id)

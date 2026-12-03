@@ -114,6 +114,7 @@ class JournalRepository(private val dbManager: DatabaseManager) {
             // Delete dependent child rows first to satisfy foreign key constraints
             db.delete("media", "entryId = ?", arrayOf(id))
             db.delete("entry_tags", "entryId = ?", arrayOf(id))
+            db.execSQL("DELETE FROM fts_entries WHERE entryId = ?", arrayOf(id))
             db.delete("entries", "id = ?", arrayOf(id))
             db.setTransactionSuccessful()
         } finally {
@@ -154,14 +155,22 @@ class JournalRepository(private val dbManager: DatabaseManager) {
         return attachRelations(list)
     }
 
-    fun findPage(cursorDate: String?, limit: Int): List<JournalEntry> {
+    fun findPage(cursorDate: String?, limit: Int, cursorCreatedAt: String? = null): List<JournalEntry> {
         val db = dbManager.getDb()
-        val sql = if (cursorDate != null) {
-            "SELECT * FROM entries WHERE deletedAt IS NULL AND date < ? ORDER BY date DESC, createdAt DESC LIMIT ?"
-        } else {
-            "SELECT * FROM entries WHERE deletedAt IS NULL ORDER BY date DESC, createdAt DESC LIMIT ?"
+        val (sql, args) = when {
+            cursorDate != null && cursorCreatedAt != null -> {
+                "SELECT * FROM entries WHERE deletedAt IS NULL AND (date < ? OR (date = ? AND createdAt < ?)) ORDER BY date DESC, createdAt DESC LIMIT ?" to
+                    arrayOf(cursorDate, cursorDate, cursorCreatedAt, limit.toString())
+            }
+            cursorDate != null -> {
+                "SELECT * FROM entries WHERE deletedAt IS NULL AND date < ? ORDER BY date DESC, createdAt DESC LIMIT ?" to
+                    arrayOf(cursorDate, limit.toString())
+            }
+            else -> {
+                "SELECT * FROM entries WHERE deletedAt IS NULL ORDER BY date DESC, createdAt DESC LIMIT ?" to
+                    arrayOf(limit.toString())
+            }
         }
-        val args = if (cursorDate != null) arrayOf(cursorDate, limit.toString()) else arrayOf(limit.toString())
 
         val cursor = db.rawQuery(sql, args)
         val list = mutableListOf<JournalEntry>()
@@ -178,32 +187,55 @@ class JournalRepository(private val dbManager: DatabaseManager) {
         if (clean.length < 2) return emptyList()
 
         val db = dbManager.getDb()
-        // Format for FTS5 prefix match: "word1"* AND "word2"*
-        val words = clean.split("\\s+".toRegex()).filter { it.isNotEmpty() }
-        val ftsQuery = words.joinToString(" AND ") { "\"${it.replace("\"", "")}\"*" }
+        // Format for FTS5 prefix match: strip user trailing '*' and quotes so "term*" works cleanly
+        val words = clean.split("\\s+".toRegex())
+            .map { it.replace("\"", "").trimEnd('*').trim() }
+            .filter { it.isNotEmpty() }
+        if (words.isEmpty()) return emptyList()
 
-        val sql = """
-            SELECT e.*, snippet(fts_entries, 3, '<b>', '</b>', '...', 32) AS snippet, rank
-            FROM fts_entries
-            JOIN entries e ON fts_entries.entryId = e.id
-            WHERE fts_entries MATCH ? AND e.deletedAt IS NULL
-            ORDER BY rank
-            LIMIT ?
-        """.trimIndent()
+        val ftsQuery = words.joinToString(" AND ") { "\"$it\"*" }
 
         val rawResults = mutableListOf<Pair<JournalEntry, Pair<String, Double>>>()
         val entries = mutableListOf<JournalEntry>()
 
-        val cursor = db.rawQuery(sql, arrayOf(ftsQuery, limit.toString()))
-        cursor.use {
-            val snippetIdx = it.getColumnIndex("snippet")
-            val rankIdx = it.getColumnIndex("rank")
-            while (it.moveToNext()) {
-                val entry = cursorToEntry(it)
-                val snippet = if (snippetIdx >= 0) it.getString(snippetIdx) ?: "" else ""
-                val rank = if (rankIdx >= 0) it.getDouble(rankIdx) else 0.0
-                entries.add(entry)
-                rawResults.add(Pair(entry, Pair(snippet, rank)))
+        try {
+            val sql = """
+                SELECT e.*, snippet(fts_entries, 3, '<b>', '</b>', '...', 32) AS snippet, rank
+                FROM fts_entries
+                JOIN entries e ON fts_entries.entryId = e.id
+                WHERE fts_entries MATCH ? AND e.deletedAt IS NULL
+                ORDER BY rank
+                LIMIT ?
+            """.trimIndent()
+
+            val cursor = db.rawQuery(sql, arrayOf(ftsQuery, limit.toString()))
+            cursor.use {
+                val snippetIdx = it.getColumnIndex("snippet")
+                val rankIdx = it.getColumnIndex("rank")
+                while (it.moveToNext()) {
+                    val entry = cursorToEntry(it)
+                    val snippet = if (snippetIdx >= 0) it.getString(snippetIdx) ?: "" else ""
+                    val rank = if (rankIdx >= 0) it.getDouble(rankIdx) else 0.0
+                    entries.add(entry)
+                    rawResults.add(Pair(entry, Pair(snippet, rank)))
+                }
+            }
+        } catch (_: Exception) {
+            // Safe LIKE fallback for punctuation-only or malformed FTS queries
+            val likeArg = "%$clean%"
+            val fallbackSql = """
+                SELECT * FROM entries
+                WHERE deletedAt IS NULL AND (title LIKE ? OR body LIKE ?)
+                ORDER BY date DESC, createdAt DESC
+                LIMIT ?
+            """.trimIndent()
+            val cursor = db.rawQuery(fallbackSql, arrayOf(likeArg, likeArg, limit.toString()))
+            cursor.use {
+                while (it.moveToNext()) {
+                    val entry = cursorToEntry(it)
+                    entries.add(entry)
+                    rawResults.add(Pair(entry, Pair(entry.body, 0.0)))
+                }
             }
         }
 
@@ -256,8 +288,7 @@ class JournalRepository(private val dbManager: DatabaseManager) {
                 list.add(cursorToEntry(it))
             }
         }
-        attachRelations(list)
-        return list
+        return attachRelations(list)
     }
 
     fun rebuildFts() {

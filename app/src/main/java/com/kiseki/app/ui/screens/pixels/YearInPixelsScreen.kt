@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -32,8 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -57,11 +56,12 @@ import com.kiseki.app.domain.model.Constants
 import com.kiseki.app.domain.model.DayPixel
 import com.kiseki.app.domain.model.MoodLevel
 import com.kiseki.app.ui.components.KisekiButton
-import com.kiseki.app.ui.components.KisekiCard
 import com.kiseki.app.ui.components.KisekiSegmentedControl
+import com.kiseki.app.ui.theme.LocalIsDarkTheme
 import com.kiseki.app.ui.theme.MoodColors
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
+import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Calendar
@@ -78,6 +78,8 @@ fun YearInPixelsScreen(
     viewModel: VaultViewModel,
     onNavigateToDay: (String) -> Unit
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val today = remember { DateUtils.todayLocalDate() }
     val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
     var selectedYear by remember { mutableIntStateOf(currentYear) }
     var viewMode by remember { mutableStateOf(PixelViewMode.MONTHLY) }
@@ -99,30 +101,27 @@ fun YearInPixelsScreen(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        Column(
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+    ) {
+        // Top KISEKI Wordmark
+        Text(
+            text = "KISEKI",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                letterSpacing = 4.sp
+            ),
+            textAlign = TextAlign.Center,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-        ) {
-            // Top KISEKI Wordmark
-            Text(
-                text = "KISEKI",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    letterSpacing = 4.sp
-                ),
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(top = 4.dp, bottom = 12.dp)
-            )
+                .fillMaxWidth()
+                .padding(top = 2.dp, bottom = 10.dp)
+        )
 
             // Title & Subtitle (Centered, editorial matching design)
             Text(
@@ -217,7 +216,7 @@ fun YearInPixelsScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    LegendItem(MoodLevel.AMAZING, "AMAZING")
+                    LegendItem(MoodLevel.AMAZING, "EXCELLENT")
                     LegendItem(MoodLevel.GOOD, "GOOD")
                     LegendItem(MoodLevel.NEUTRAL, "NEUTRAL")
                 }
@@ -226,7 +225,7 @@ fun YearInPixelsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LegendItem(MoodLevel.BAD, "BAD")
-                    LegendItem(MoodLevel.TERRIBLE, "TERRIBLE")
+                    LegendItem(MoodLevel.TERRIBLE, "AWFUL")
                 }
             }
 
@@ -258,20 +257,23 @@ fun YearInPixelsScreen(
                 if (viewMode == PixelViewMode.MONTHLY) {
                     MonthlyPixelsView(
                         year = selectedYear,
+                        today = today,
+                        isDark = isDark,
                         pixelMap = pixelMap,
                         onDayClick = { previewDate = it }
                     )
                 } else {
                     ContinuousPixelsView(
                         year = selectedYear,
+                        today = today,
+                        isDark = isDark,
                         pixelMap = pixelMap,
                         onDayClick = { previewDate = it }
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(80.dp))
-        }
+            Spacer(modifier = Modifier.height(28.dp))
     }
 
     // Day Preview Bottom Sheet
@@ -289,6 +291,7 @@ fun YearInPixelsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 24.dp, vertical = 16.dp)
             ) {
                 Text(
@@ -309,7 +312,7 @@ fun YearInPixelsScreen(
                         Box(
                             modifier = Modifier
                                 .size(12.dp)
-                                .background(Constants.getMoodColorCompose(moodLevel), CircleShape)
+                                .background(MoodColors.getColor(moodLevel, isDark), CircleShape)
                         )
                         Text(
                             text = "Mood: ${Constants.getMoodLabel(moodLevel)}",
@@ -333,10 +336,11 @@ fun YearInPixelsScreen(
                     }
                 }
 
-                if ((pixel?.entryCount ?: 0) > 0) {
+                val entryCount = pixel?.entryCount ?: 0
+                if (entryCount > 0) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "${pixel?.entryCount} memories · ${pixel?.wordCount ?: 0} words",
+                        text = "${TextUtils.pluralize(entryCount, "memory", "memories")} · ${TextUtils.pluralize(pixel?.wordCount ?: 0, "word")}",
                         style = MaterialTheme.typography.bodySmall.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontFamily = FontFamily.Monospace
@@ -347,14 +351,14 @@ fun YearInPixelsScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 KisekiButton(
-                    text = "View Day Details",
+                    text = if (entryCount > 0) "View Day Details" else "Open Day",
                     onClick = {
                         previewDate = null
                         onNavigateToDay(date)
                     }
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -362,6 +366,7 @@ fun YearInPixelsScreen(
 
 @Composable
 private fun LegendItem(level: MoodLevel, label: String) {
+    val isDark = LocalIsDarkTheme.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -370,7 +375,7 @@ private fun LegendItem(level: MoodLevel, label: String) {
             modifier = Modifier
                 .size(10.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(Constants.getMoodColorCompose(level))
+                .background(MoodColors.getColor(level, isDark))
         )
         Text(
             text = label,
@@ -392,15 +397,13 @@ private fun LegendItem(level: MoodLevel, label: String) {
 @Composable
 private fun MonthlyPixelsView(
     year: Int,
+    today: String,
+    isDark: Boolean,
     pixelMap: Map<String, DayPixel>,
     onDayClick: (String) -> Unit
 ) {
-    // Solid flat unlogged color: visible against canvas, borderless, matching design
-    val emptyCellColor = if (MaterialTheme.colorScheme.background.red < 0.2f) {
-        Color(0xFF222630)
-    } else {
-        Color(0xFFE0E3E8)
-    }
+    val emptyCellColor = if (isDark) Color(0xFF222630) else Color(0xFFE0E3E8)
+    val todayRingColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
     val columns = 19
     val gap = 4.dp
     val cellShape = RoundedCornerShape(3.dp)
@@ -444,25 +447,23 @@ private fun MonthlyPixelsView(
                                 if (dayNumber <= daysInMonth) {
                                     val dateStr = String.format("%04d-%02d-%02d", year, monthNum, dayNumber)
                                     val pixel = pixelMap[dateStr]
-                                    val cellColor = if (pixel?.color != null) {
-                                        try {
-                                            Color(android.graphics.Color.parseColor(pixel.color))
-                                        } catch (_: Exception) {
-                                            emptyCellColor
-                                        }
-                                    } else if (pixel?.mood != null) {
-                                        Constants.getMoodColorCompose(pixel.mood)
-                                    } else {
-                                        emptyCellColor
-                                    }
+                                    val isFuture = dateStr > today
+                                    val isToday = dateStr == today
+                                    val cellColor = pixel?.mood?.let { MoodColors.getColor(it, isDark) }
+                                        ?: emptyCellColor
 
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
                                             .aspectRatio(1f)
                                             .clip(cellShape)
-                                            .background(cellColor)
-                                            .clickable { onDayClick(dateStr) }
+                                            .background(if (isFuture && pixel?.mood == null) cellColor.copy(alpha = 0.45f) else cellColor)
+                                            .then(
+                                                if (isToday) {
+                                                    Modifier.border(1.5.dp, todayRingColor, cellShape)
+                                                } else Modifier
+                                            )
+                                            .clickable(enabled = !isFuture || pixel != null) { onDayClick(dateStr) }
                                     )
                                 } else {
                                     // Empty slot maintaining grid alignment
@@ -480,14 +481,13 @@ private fun MonthlyPixelsView(
 @Composable
 private fun ContinuousPixelsView(
     year: Int,
+    today: String,
+    isDark: Boolean,
     pixelMap: Map<String, DayPixel>,
     onDayClick: (String) -> Unit
 ) {
-    val emptyCellColor = if (MaterialTheme.colorScheme.background.red < 0.2f) {
-        Color(0xFF222630)
-    } else {
-        Color(0xFFE0E3E8)
-    }
+    val emptyCellColor = if (isDark) Color(0xFF222630) else Color(0xFFE0E3E8)
+    val todayRingColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
 
     val allDays = remember(year) {
         val days = mutableListOf<String>()
@@ -525,25 +525,23 @@ private fun ContinuousPixelsView(
                     if (index < allDays.size) {
                         val dateStr = allDays[index]
                         val pixel = pixelMap[dateStr]
-                        val cellColor = if (pixel?.color != null) {
-                            try {
-                                Color(android.graphics.Color.parseColor(pixel.color))
-                            } catch (_: Exception) {
-                                emptyCellColor
-                            }
-                        } else if (pixel?.mood != null) {
-                            Constants.getMoodColorCompose(pixel.mood)
-                        } else {
-                            emptyCellColor
-                        }
+                        val isFuture = dateStr > today
+                        val isToday = dateStr == today
+                        val cellColor = pixel?.mood?.let { MoodColors.getColor(it, isDark) }
+                            ?: emptyCellColor
 
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
                                 .clip(cellShape)
-                                .background(cellColor)
-                                .clickable { onDayClick(dateStr) }
+                                .background(if (isFuture && pixel?.mood == null) cellColor.copy(alpha = 0.45f) else cellColor)
+                                .then(
+                                    if (isToday) {
+                                        Modifier.border(1.5.dp, todayRingColor, cellShape)
+                                    } else Modifier
+                                )
+                                .clickable(enabled = !isFuture || pixel != null) { onDayClick(dateStr) }
                         )
                     } else {
                         Spacer(modifier = Modifier.weight(1f))

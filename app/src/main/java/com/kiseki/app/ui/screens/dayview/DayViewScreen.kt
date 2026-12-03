@@ -6,12 +6,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -54,6 +57,7 @@ import com.kiseki.app.domain.model.Constants
 import com.kiseki.app.domain.model.DailySummary
 import com.kiseki.app.domain.model.JournalEntry
 import com.kiseki.app.domain.model.MoodLevel
+import com.kiseki.app.ui.components.DecryptedBitmapCache
 import com.kiseki.app.ui.components.DecryptedThumbnail
 import com.kiseki.app.ui.components.KisekiButton
 import com.kiseki.app.ui.components.KisekiCard
@@ -61,15 +65,18 @@ import com.kiseki.app.ui.components.KisekiEmptyState
 import com.kiseki.app.ui.components.KisekiOutlinedButton
 import com.kiseki.app.ui.components.KisekiTagChip
 import com.kiseki.app.ui.components.MarkdownView
+import com.kiseki.app.ui.theme.LocalIsDarkTheme
 import com.kiseki.app.ui.theme.MoodColors
 import com.kiseki.app.ui.theme.getDiaryTextStyle
 import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
+import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DayViewScreen(
     initialDate: String,
@@ -80,9 +87,10 @@ fun DayViewScreen(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
-    var currentDate by remember { mutableStateOf(initialDate) }
     val today = remember { DateUtils.todayLocalDate() }
+    var currentDate by remember(initialDate) { mutableStateOf(initialDate.ifBlank { today }) }
     val canGoNext = currentDate < today
+    val isDark = LocalIsDarkTheme.current
 
     val diaryFont by viewModel.diaryFont.collectAsState()
     val customFont = getFontFamily(diaryFont)
@@ -126,12 +134,12 @@ fun DayViewScreen(
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .height(56.dp)
-                    .padding(horizontal = 6.dp),
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -149,7 +157,7 @@ fun DayViewScreen(
                 ) {
                     IconButton(
                         onClick = { currentDate = DateUtils.addDays(currentDate, -1) },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ChevronLeft,
@@ -196,7 +204,7 @@ fun DayViewScreen(
                     IconButton(
                         onClick = { if (canGoNext) currentDate = DateUtils.addDays(currentDate, 1) },
                         enabled = canGoNext,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
@@ -207,20 +215,27 @@ fun DayViewScreen(
                     }
                 }
 
-                // Balance with Today button or empty space
-                if (currentDate != today) {
-                    Text(
-                        text = "Today",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        ),
-                        modifier = Modifier
-                            .clickable { currentDate = today }
-                            .padding(end = 10.dp)
-                    )
-                } else {
-                    Spacer(modifier = Modifier.width(40.dp))
+                // Balanced trailing slot (48dp width matches back IconButton)
+                Box(
+                    modifier = Modifier.width(52.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    if (currentDate != today) {
+                        Surface(
+                            onClick = { currentDate = today },
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "Today",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -245,7 +260,7 @@ fun DayViewScreen(
                             Box(
                                 modifier = Modifier
                                     .size(10.dp)
-                                    .background(Constants.getMoodColorCompose(dayMood!!), CircleShape)
+                                    .background(MoodColors.getColor(dayMood!!, isDark), CircleShape)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
@@ -268,7 +283,7 @@ fun DayViewScreen(
                     // Words & Entries stats
                     val totalWords = entries.sumOf { it.wordCount }
                     Text(
-                        text = "${entries.size} ${if (entries.size == 1) "entry" else "entries"} · $totalWords words",
+                        text = "${TextUtils.pluralize(entries.size, "entry", "entries")} · ${TextUtils.pluralize(totalWords, "word")}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontFamily = FontFamily.Monospace,
@@ -281,12 +296,14 @@ fun DayViewScreen(
 
         // Main Content List
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
                 top = 16.dp,
-                bottom = 80.dp
+                bottom = 36.dp
             )
         ) {
             if (entries.isEmpty()) {
@@ -329,29 +346,29 @@ fun DayViewScreen(
                                 }
 
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     IconButton(
                                         onClick = { onNavigateToEditor(currentDate, entry.id) },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(38.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Edit,
                                             contentDescription = "Edit entry",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                     IconButton(
                                         onClick = { entryToDelete = entry },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(38.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
                                             contentDescription = "Delete entry",
-                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                                            modifier = Modifier.size(16.dp)
+                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -371,7 +388,7 @@ fun DayViewScreen(
                             }
 
                             // Body
-                            val cleanBody = entry.body.replace(Regex("(?:\\s*#[a-zA-Z0-9_-]+)+$"), "").trim()
+                            val cleanBody = TextUtils.stripTrailingTags(entry.body)
                             if (cleanBody.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 MarkdownView(
@@ -390,19 +407,19 @@ fun DayViewScreen(
                                         DecryptedThumbnail(
                                             media = m,
                                             vaultStorage = viewModel.storage,
-                                            masterKey = viewModel.sessionKeyHolder.masterKey,
+                                            masterKey = viewModel.sessionKeyHolder.masterKeyOrNull(),
                                             size = 80.dp
                                         )
                                     }
                                 }
                             }
 
-                            // Tags
+                            // Tags (wrapping cleanly with FlowRow)
                             if (entry.tags.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                Row(
+                                FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     for (t in entry.tags) {
                                         KisekiTagChip(
@@ -433,13 +450,19 @@ fun DayViewScreen(
         val entry = entryToDelete!!
         AlertDialog(
             onDismissRequest = { entryToDelete = null },
-            title = { Text("Delete Memory?") },
-            text = { Text("Are you sure you want to delete this memory? This cannot be undone.") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Delete Memory?", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
+            text = { Text("Are you sure you want to delete this memory? This cannot be undone.", style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         scope.launch(Dispatchers.IO) {
-                            viewModel.journalRepo.deleteEntry(entry.id)
+                            for (m in entry.media) {
+                                viewModel.storage.deleteMediaFile(m.fileName)
+                                DecryptedBitmapCache.remove(m.id)
+                            }
+                            viewModel.journalRepo.permanentDelete(entry.id)
                             viewModel.summaryRepo.refresh(currentDate)
                             withContext(Dispatchers.Main) {
                                 entryToDelete = null
@@ -453,7 +476,7 @@ fun DayViewScreen(
             },
             dismissButton = {
                 TextButton(onClick = { entryToDelete = null }) {
-                    Text("Cancel")
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )

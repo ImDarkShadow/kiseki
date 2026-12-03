@@ -1,13 +1,13 @@
 package com.kiseki.app.domain.model
 
 object Constants {
-    // Mood Colors & Palette
+    // Mood Colors & Palette (aligned with MoodColors dark palette)
     val MOOD_PALETTE = mapOf(
-        MoodLevel.TERRIBLE to "#E53935",
-        MoodLevel.BAD to "#FB8C00",
-        MoodLevel.NEUTRAL to "#FDD835",
-        MoodLevel.GOOD to "#43A047",
-        MoodLevel.AMAZING to "#1E88E5"
+        MoodLevel.TERRIBLE to "#EF4444",
+        MoodLevel.BAD to "#F97316",
+        MoodLevel.NEUTRAL to "#EAB308",
+        MoodLevel.GOOD to "#22C55E",
+        MoodLevel.AMAZING to "#3B82F6"
     )
 
     val MOOD_LABELS = mapOf(
@@ -23,11 +23,11 @@ object Constants {
 
     fun getMoodColorCompose(level: MoodLevel): androidx.compose.ui.graphics.Color {
         return when (level) {
-            MoodLevel.TERRIBLE -> androidx.compose.ui.graphics.Color(0xFFE53935)
-            MoodLevel.BAD -> androidx.compose.ui.graphics.Color(0xFFFB8C00)
-            MoodLevel.NEUTRAL -> androidx.compose.ui.graphics.Color(0xFFFDD835)
-            MoodLevel.GOOD -> androidx.compose.ui.graphics.Color(0xFF43A047)
-            MoodLevel.AMAZING -> androidx.compose.ui.graphics.Color(0xFF1E88E5)
+            MoodLevel.TERRIBLE -> androidx.compose.ui.graphics.Color(0xFFEF4444)
+            MoodLevel.BAD -> androidx.compose.ui.graphics.Color(0xFFF97316)
+            MoodLevel.NEUTRAL -> androidx.compose.ui.graphics.Color(0xFFEAB308)
+            MoodLevel.GOOD -> androidx.compose.ui.graphics.Color(0xFF22C55E)
+            MoodLevel.AMAZING -> androidx.compose.ui.graphics.Color(0xFF3B82F6)
         }
     }
 

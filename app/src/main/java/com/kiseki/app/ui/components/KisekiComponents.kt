@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,8 +104,8 @@ fun KisekiButton(
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
             contentColor = contentColor,
-            disabledContainerColor = containerColor.copy(alpha = 0.4f),
-            disabledContentColor = contentColor.copy(alpha = 0.5f)
+            disabledContainerColor = if (isLoading) containerColor else containerColor.copy(alpha = 0.35f),
+            disabledContentColor = if (isLoading) contentColor else contentColor.copy(alpha = 0.55f)
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -305,6 +306,50 @@ fun KisekiSegmentedControl(
 }
 
 /**
+ * Unified top header for primary screens with consistent eyebrow, title, and trailing slot.
+ */
+@Composable
+fun KisekiTopHeader(
+    eyebrow: String,
+    title: String? = null,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(top = 14.dp, bottom = 14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = eyebrow.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 2.8.sp
+                )
+            )
+            trailing?.invoke()
+        }
+        if (!title.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            )
+        }
+    }
+}
+
+/**
  * Reusable Minimalist Tag Chip.
  */
 @Composable
@@ -316,19 +361,36 @@ fun KisekiTagChip(
     onRemove: (() -> Unit)? = null
 ) {
     val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.surfaceBright
+        MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val borderStroke = if (isSelected) {
+        null
+    } else {
+        BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     }
 
     Surface(
         color = containerColor,
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = modifier.then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+        border = borderStroke,
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(
+                start = 9.dp,
+                end = if (onRemove != null) 6.dp else 9.dp,
+                top = 5.dp,
+                bottom = 5.dp
+            ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -336,19 +398,25 @@ fun KisekiTagChip(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = contentColor
                 )
             )
             if (onRemove != null) {
                 Spacer(modifier = Modifier.width(4.dp))
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Remove tag",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                Box(
                     modifier = Modifier
-                        .size(12.dp)
+                        .clip(CircleShape)
                         .clickable { onRemove() }
-                )
+                        .padding(2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Remove tag",
+                        tint = contentColor,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
             }
         }
     }

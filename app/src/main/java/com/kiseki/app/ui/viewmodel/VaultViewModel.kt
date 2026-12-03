@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 
 class WrongPasswordException : Exception("Incorrect master password")
@@ -65,6 +66,22 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _themeMode = MutableStateFlow(Constants.ThemeMode.SYSTEM)
     val themeMode: StateFlow<Constants.ThemeMode> = _themeMode.asStateFlow()
+
+    // Kept strictly in memory so private search queries never touch plaintext disk storage
+    private val _recentSearches = MutableStateFlow<List<String>>(emptyList())
+    val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
+
+    fun addRecentSearch(term: String) {
+        val clean = term.trim()
+        if (clean.length < 2) return
+        _recentSearches.value = (listOf(clean) + _recentSearches.value.filterNot {
+            it.equals(clean, ignoreCase = true)
+        }).take(6)
+    }
+
+    fun clearRecentSearches() {
+        _recentSearches.value = emptyList()
+    }
 
     private val prefs = application.getSharedPreferences("kiseki_settings", Context.MODE_PRIVATE)
     private var backgroundTimestamp: Long? = null
@@ -239,11 +256,42 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun verifyMasterPassword(password: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val activeKey = sessionKeyHolder.masterKeyOrNull() ?: return@withContext false
+            if (!storage.metaFile.exists()) return@withContext false
+
+            val metaJson = JSONObject(storage.metaFile.readText(Charsets.UTF_8))
+            val kdfJson = metaJson.getJSONObject("kdf")
+            val salt = CryptoEngine.hexToBytes(kdfJson.getString("saltHex"))
+            val memoryCost = kdfJson.optInt("memoryCost", Constants.ARGON2_MEMORY_KB)
+            val timeCost = kdfJson.optInt("timeCost", Constants.ARGON2_TIME_COST)
+            val parallelism = kdfJson.optInt("parallelism", Constants.ARGON2_PARALLELISM)
+
+            val candidate = CryptoEngine.argon2id(
+                password = password,
+                salt = salt,
+                memoryCostKB = memoryCost,
+                timeCost = timeCost,
+                parallelism = parallelism,
+                outputLengthBytes = Constants.ARGON2_KEY_LEN_BYTES
+            )
+            try {
+                MessageDigest.isEqual(candidate, activeKey)
+            } finally {
+                candidate.fill(0)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun lockVault() {
         sessionKeyHolder.clearSession()
         dbManager.close()
         storage.clearTempCache()
         DecryptedBitmapCache.clear()
+        _recentSearches.value = emptyList()
         _isUnlocked.value = false
     }
 

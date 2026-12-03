@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -30,12 +31,12 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,9 +61,12 @@ import com.kiseki.app.ui.components.DecryptedMediaThumbnail
 import com.kiseki.app.ui.components.KisekiCard
 import com.kiseki.app.ui.components.KisekiEmptyState
 import com.kiseki.app.ui.components.KisekiTagChip
+import com.kiseki.app.ui.components.KisekiTopHeader
 import com.kiseki.app.ui.theme.getDiaryTextStyle
+import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
+import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,27 +76,62 @@ import java.util.Calendar
 fun StorylineScreen(
     viewModel: VaultViewModel,
     onNavigateToDay: (String) -> Unit,
-    onNavigateToEditor: (date: String, entryId: String?) -> Unit
+    onNavigateToEditor: (date: String, entryId: String?) -> Unit,
+    onNavigateToSearchWithTag: (String) -> Unit = {}
 ) {
     val coroutineScope = rememberCoroutineScope()
     val diaryFont by viewModel.diaryFont.collectAsState()
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var isLoadingMore by remember { mutableStateOf(false) }
+    var hasMore by remember { mutableStateOf(true) }
     val listState = rememberLazyListState()
+    val pageSize = 50
 
-    fun loadStoryline() {
+    fun loadInitial() {
         isLoading = true
         coroutineScope.launch(Dispatchers.IO) {
-            val list = viewModel.journalRepo.findPage(null, 100)
+            val list = viewModel.journalRepo.findPage(null, pageSize)
             withContext(Dispatchers.Main) {
                 entries = list
+                hasMore = list.size >= pageSize
                 isLoading = false
             }
         }
     }
 
+    fun loadMore() {
+        if (isLoading || isLoadingMore || !hasMore || entries.isEmpty()) return
+        val last = entries.last()
+        isLoadingMore = true
+        coroutineScope.launch(Dispatchers.IO) {
+            val more = viewModel.journalRepo.findPage(last.date, pageSize, last.createdAt)
+            withContext(Dispatchers.Main) {
+                val existingIds = entries.asSequence().map { it.id }.toSet()
+                val appended = more.filterNot { existingIds.contains(it.id) }
+                entries = entries + appended
+                hasMore = more.size >= pageSize
+                isLoadingMore = false
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
-        loadStoryline()
+        loadInitial()
+    }
+
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val totalItems = listState.layoutInfo.totalItemsCount
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            totalItems > 0 && lastVisible >= totalItems - 5
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) {
+            loadMore()
+        }
     }
 
     // Convert entries into StorylineItem hierarchy with correct month number
@@ -125,66 +164,35 @@ fun StorylineScreen(
         storylineItems.filterIsInstance<StorylineItem.EntryItem>().firstOrNull()?.entry?.id
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = {
-            if (entries.isNotEmpty()) {
-                FloatingActionButton(
-                    onClick = { onNavigateToEditor(DateUtils.todayLocalDate(), null) },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .padding(bottom = 8.dp)
-                        .size(54.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "New Memory",
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            // Screen Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "STORYLINE",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 2.sp
-                    )
-                )
-                if (entries.isNotEmpty()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(
-                            text = "${entries.size} ${if (entries.size == 1) "memory" else "memories"}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Unified Screen Header
+            KisekiTopHeader(
+                eyebrow = "KISEKI · ARCHIVE",
+                title = "Storyline",
+                modifier = Modifier.padding(horizontal = 20.dp),
+                trailing = if (entries.isNotEmpty()) {
+                    {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = TextUtils.pluralize(entries.size, "memory", "memories"),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
-                }
-            }
+                } else null
+            )
 
             if (isLoading && entries.isEmpty()) {
                 Box(
@@ -215,9 +223,18 @@ fun StorylineScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 96.dp)
+                    contentPadding = PaddingValues(bottom = 100.dp)
                 ) {
-                    itemsIndexed(storylineItems) { _, item ->
+                    itemsIndexed(
+                        items = storylineItems,
+                        key = { idx, item ->
+                            when (item) {
+                                is StorylineItem.YearHeader -> "year_${item.year}_$idx"
+                                is StorylineItem.MonthHeader -> "month_${item.year}_${item.month}_$idx"
+                                is StorylineItem.EntryItem -> "entry_${item.entry.id}"
+                            }
+                        }
+                    ) { index, item ->
                         when (item) {
                             is StorylineItem.YearHeader -> {
                                 YearHeaderItem(year = item.year)
@@ -226,17 +243,58 @@ fun StorylineScreen(
                                 MonthHeaderItem(year = item.year, month = item.month)
                             }
                             is StorylineItem.EntryItem -> {
+                                val hasPrevEntry = storylineItems.getOrNull(index - 1) is StorylineItem.EntryItem
+                                val hasNextEntry = storylineItems.getOrNull(index + 1) is StorylineItem.EntryItem
                                 StorylineEntryCard(
                                     entry = item.entry,
                                     isFirstEntry = item.entry.id == firstEntryId,
+                                    connectTop = hasPrevEntry,
+                                    connectBottom = hasNextEntry,
                                     diaryFont = diaryFont,
                                     viewModel = viewModel,
-                                    onClick = { onNavigateToDay(item.entry.date) }
+                                    onClick = { onNavigateToDay(item.entry.date) },
+                                    onTagClick = onNavigateToSearchWithTag
+                                )
+                            }
+                        }
+                    }
+
+                    if (isLoadingMore) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
                     }
                 }
+            }
+        }
+
+        if (entries.isNotEmpty()) {
+            FloatingActionButton(
+                onClick = { onNavigateToEditor(DateUtils.todayLocalDate(), null) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(20.dp)
+                    .size(54.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "New Memory",
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
     }
@@ -301,14 +359,19 @@ private fun MonthHeaderItem(year: Int, month: Int) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StorylineEntryCard(
     entry: JournalEntry,
     isFirstEntry: Boolean,
+    connectTop: Boolean,
+    connectBottom: Boolean,
     diaryFont: Constants.DiaryFont,
     viewModel: VaultViewModel,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onTagClick: (String) -> Unit
 ) {
+    val customFont = getFontFamily(diaryFont)
     val isQuote = entry.entryType == EntryType.QUOTE || entry.body.startsWith("\"") || entry.body.startsWith("“")
     val hasMedia = entry.media.isNotEmpty()
     val heroMedia = if (hasMedia) entry.media.first() else null
@@ -318,24 +381,33 @@ private fun StorylineEntryCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 20.dp)
     ) {
-        // Continuous Timeline vertical line & dot column
+        // Timeline vertical line & node dot aligned cleanly with card
         Box(
             modifier = Modifier
-                .width(28.dp)
+                .width(24.dp)
                 .fillMaxHeight(),
             contentAlignment = Alignment.TopCenter
         ) {
-            // Connected vertical line
-            Box(
-                modifier = Modifier
-                    .width(1.5.dp)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            )
+            if (connectTop) {
+                Box(
+                    modifier = Modifier
+                        .width(1.5.dp)
+                        .height(20.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                )
+            }
+            if (connectBottom) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 20.dp)
+                        .width(1.5.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                )
+            }
 
-            // Timeline node dot
             Box(
                 modifier = Modifier
                     .padding(top = 16.dp)
@@ -351,7 +423,7 @@ private fun StorylineEntryCard(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(bottom = 16.dp)
+                .padding(start = 6.dp, bottom = 16.dp)
         ) {
             // Timestamp header
             Text(
@@ -382,7 +454,8 @@ private fun StorylineEntryCard(
                                 sessionKeyHolder = viewModel.sessionKeyHolder,
                                 storage = viewModel.storage,
                                 modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
+                                contentScale = ContentScale.Crop,
+                                onClick = onClick
                             )
 
                             // Title overlay gradient if title is present
@@ -396,12 +469,13 @@ private fun StorylineEntryCard(
                                                 colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))
                                             )
                                         )
-                                        .padding(14.dp)
+                                        .padding(16.dp)
                                 ) {
                                     Text(
                                         text = entry.title,
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.Bold,
+                                            fontFamily = customFont,
                                             color = Color.White
                                         )
                                     )
@@ -410,13 +484,14 @@ private fun StorylineEntryCard(
                         }
                     }
 
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         // Title if no media hero banner
                         if (heroMedia == null && !entry.title.isNullOrBlank()) {
                             Text(
                                 text = entry.title,
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
+                                    fontFamily = customFont,
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
                                 modifier = Modifier.padding(bottom = 6.dp)
@@ -424,7 +499,7 @@ private fun StorylineEntryCard(
                         }
 
                         // Body preview
-                        val cleanBody = entry.body.replace(Regex("(?:\\s*#[a-zA-Z0-9_-]+)+$"), "").trim()
+                        val cleanBody = TextUtils.stripTrailingTags(entry.body)
                         if (cleanBody.isNotBlank()) {
                             if (isQuote) {
                                 Row(
@@ -499,28 +574,39 @@ private fun StorylineEntryCard(
                             }
                         }
 
-                        // Tags & stats row
-                        if (entry.tags.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                for (tag in entry.tags.take(3)) {
-                                    KisekiTagChip(name = tag.name)
+                        // Tags & word count footer
+                        val words = DateUtils.countWords(entry.body)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (entry.tags.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    for (tag in entry.tags.take(3)) {
+                                        KisekiTagChip(
+                                            name = tag.name.lowercase(),
+                                            onClick = { onTagClick(tag.name) }
+                                        )
+                                    }
                                 }
-                                Spacer(modifier = Modifier.weight(1f))
-                                val words = DateUtils.countWords(entry.body)
-                                Text(
-                                    text = "$words words",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = MaterialTheme.colorScheme.outline,
-                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                        fontSize = 10.sp
-                                    )
-                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            } else {
+                                Spacer(modifier = Modifier.width(1.dp))
                             }
+                            Text(
+                                text = TextUtils.pluralize(words, "word"),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = MaterialTheme.colorScheme.outline,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    fontSize = 10.sp
+                                )
+                            )
                         }
                     }
                 }

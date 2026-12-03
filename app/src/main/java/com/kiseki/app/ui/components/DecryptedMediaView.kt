@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,12 +12,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.kiseki.app.data.crypto.CryptoEngine
@@ -60,8 +65,8 @@ import com.kiseki.app.data.crypto.SessionKeyHolder
 import com.kiseki.app.data.storage.VaultStorage
 import com.kiseki.app.domain.model.MediaAttachment
 import com.kiseki.app.domain.model.MediaType
-import com.kiseki.app.ui.theme.KisekiColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -89,11 +94,13 @@ fun DecryptedThumbnail(
     vaultStorage: VaultStorage,
     masterKey: ByteArray?,
     size: Dp = 100.dp,
+    contentScale: ContentScale = ContentScale.Crop,
     onRemove: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var bitmap by remember(media?.id) { mutableStateOf<Bitmap?>(media?.id?.let { DecryptedBitmapCache.get(it) }) }
     var loading by remember { mutableStateOf(false) }
     var showFullscreen by remember { mutableStateOf(false) }
@@ -129,7 +136,7 @@ fun DecryptedThumbnail(
                 if (onClick != null) {
                     onClick()
                 } else if (isVideo && media != null && masterKey != null) {
-                    playVideo(context, vaultStorage, media, masterKey)
+                    scope.launch { playVideoAsync(context, vaultStorage, media, masterKey) }
                 } else if (bitmap != null) {
                     showFullscreen = true
                 }
@@ -139,14 +146,14 @@ fun DecryptedThumbnail(
             AsyncImage(
                 model = pendingUri,
                 contentDescription = "Pending media",
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 modifier = Modifier.fillMaxSize()
             )
         } else if (bitmap != null) {
             Image(
                 bitmap = bitmap!!.asImageBitmap(),
                 contentDescription = "Photo",
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 modifier = Modifier.fillMaxSize()
             )
         } else if (loading) {
@@ -225,11 +232,17 @@ fun DecryptedThumbnail(
     }
 
     if (showFullscreen && bitmap != null) {
-        Dialog(onDismissRequest = { showFullscreen = false }) {
+        Dialog(
+            onDismissRequest = { showFullscreen = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.95f))
+                    .background(Color.Black.copy(alpha = 0.96f))
                     .clickable { showFullscreen = false },
                 contentAlignment = Alignment.Center
             ) {
@@ -239,6 +252,23 @@ fun DecryptedThumbnail(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
+                IconButton(
+                    onClick = { showFullscreen = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 16.dp, end = 16.dp)
+                        .size(44.dp)
+                        .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
@@ -258,7 +288,8 @@ fun StackedMediaCarousel(
     if (media.isEmpty()) return
 
     val context = LocalContext.current
-    var activeIndex by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    var activeIndex by remember(media.size) { mutableIntStateOf(0) }
     val count = media.size
     val safeIndex = activeIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
     val currentMedia = media[safeIndex]
@@ -288,7 +319,7 @@ fun StackedMediaCarousel(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(200.dp)
+            .height(if (count > 1) 206.dp else 200.dp)
             .pointerInput(count) {
                 detectHorizontalDragGestures { _, dragAmount ->
                     if (dragAmount < -30 && count > 1) {
@@ -299,14 +330,13 @@ fun StackedMediaCarousel(
                 }
             }
     ) {
-        // Physical card depth layers if multiple media
+        // Physical card depth layers contained cleanly within box bounds
         if (count > 1) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
                     .align(Alignment.BottomCenter)
-                    .offset(y = 6.dp)
                     .padding(horizontal = 24.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
             )
@@ -315,7 +345,7 @@ fun StackedMediaCarousel(
                     .fillMaxWidth()
                     .height(6.dp)
                     .align(Alignment.BottomCenter)
-                    .offset(y = 3.dp)
+                    .padding(bottom = 3.dp)
                     .padding(horizontal = 12.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
             )
@@ -324,11 +354,13 @@ fun StackedMediaCarousel(
         // Active Media Viewport
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .height(200.dp)
+                .align(Alignment.TopCenter)
                 .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                 .clickable {
                     if (currentMedia.mediaType == MediaType.VIDEO && masterKey != null) {
-                        playVideo(context, vaultStorage, currentMedia, masterKey)
+                        scope.launch { playVideoAsync(context, vaultStorage, currentMedia, masterKey) }
                     } else {
                         onCardClick()
                     }
@@ -390,10 +422,9 @@ fun StackedMediaCarousel(
                         imageVector = if (currentMedia.mediaType == MediaType.VIDEO) Icons.Default.Videocam else Icons.Default.PhotoLibrary,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier
-                            .size(13.dp)
-                            .padding(end = 4.dp)
+                        modifier = Modifier.size(13.dp)
                     )
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "${safeIndex + 1} / $count",
                         color = Color.White,
@@ -454,19 +485,21 @@ fun StackedMediaCarousel(
     }
 }
 
-private fun playVideo(
+private suspend fun playVideoAsync(
     context: Context,
     storage: VaultStorage,
     media: MediaAttachment,
     masterKey: ByteArray
 ) {
     try {
-        val sourceFile = storage.getMediaFile(media.fileName)
-        val ext = if (media.mimeType.contains("webm")) "webm" else "mp4"
-        val tempDest = File(context.cacheDir, "kiseki_vid_${media.id}.$ext")
-
-        if (!tempDest.exists()) {
-            CryptoEngine.decryptFile(sourceFile, tempDest, masterKey)
+        val tempDest = withContext(Dispatchers.IO) {
+            val sourceFile = storage.getMediaFile(media.fileName)
+            val ext = if (media.mimeType.contains("webm")) "webm" else "mp4"
+            val dest = File(context.cacheDir, "kiseki_vid_${media.id}.$ext")
+            if (!dest.exists()) {
+                CryptoEngine.decryptFile(sourceFile, dest, masterKey)
+            }
+            dest
         }
 
         val authority = "${context.packageName}.fileprovider"
@@ -478,7 +511,15 @@ private fun playVideo(
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-    } catch (_: Exception) {}
+    } catch (e: Exception) {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(
+                context,
+                "Unable to play video: ${e.message ?: "no compatible player found"}",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 }
 
 @Composable
@@ -493,7 +534,8 @@ fun DecryptedMediaThumbnail(
     DecryptedThumbnail(
         media = media,
         vaultStorage = storage,
-        masterKey = sessionKeyHolder.masterKey,
+        masterKey = sessionKeyHolder.masterKeyOrNull(),
+        contentScale = contentScale,
         onClick = onClick,
         modifier = modifier
     )
@@ -510,7 +552,7 @@ fun StackedMediaCarousel(
     StackedMediaCarousel(
         media = mediaList,
         vaultStorage = storage,
-        masterKey = sessionKeyHolder.masterKey,
+        masterKey = sessionKeyHolder.masterKeyOrNull(),
         onCardClick = onCardClick,
         modifier = modifier
     )

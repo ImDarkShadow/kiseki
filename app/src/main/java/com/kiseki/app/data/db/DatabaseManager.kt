@@ -68,7 +68,21 @@ class DatabaseManager(
             database.beginTransaction()
             try {
                 createInitialSchema(database)
-                database.execSQL("PRAGMA user_version = 1;")
+                database.execSQL("PRAGMA user_version = 2;")
+                database.setTransactionSuccessful()
+            } finally {
+                database.endTransaction()
+            }
+        } else if (currentVersion < 2) {
+            database.beginTransaction()
+            try {
+                database.execSQL("""
+                    CREATE TRIGGER IF NOT EXISTS entries_ad_permanent AFTER DELETE ON entries
+                    BEGIN
+                      DELETE FROM fts_entries WHERE entryId = old.id;
+                    END;
+                """.trimIndent())
+                database.execSQL("PRAGMA user_version = 2;")
                 database.setTransactionSuccessful()
             } finally {
                 database.endTransaction()
@@ -211,6 +225,13 @@ class DatabaseManager(
               DELETE FROM fts_entries WHERE entryId = old.id;
               INSERT INTO fts_entries(entryId, date, title, body)
               VALUES (new.id, new.date, new.title, new.body);
+            END;
+        """.trimIndent())
+
+        database.execSQL("""
+            CREATE TRIGGER IF NOT EXISTS entries_ad_permanent AFTER DELETE ON entries
+            BEGIN
+              DELETE FROM fts_entries WHERE entryId = old.id;
             END;
         """.trimIndent())
 

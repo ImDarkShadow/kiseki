@@ -1,7 +1,9 @@
 package com.kiseki.app.data.crypto
 
 class SessionKeyHolder {
+    @Volatile
     private var _masterKey: ByteArray? = null
+    @Volatile
     private var _vaultId: String? = null
 
     val isUnlocked: Boolean
@@ -9,6 +11,8 @@ class SessionKeyHolder {
 
     val masterKey: ByteArray
         get() = _masterKey ?: throw IllegalStateException("Vault is locked. No active session key.")
+
+    fun masterKeyOrNull(): ByteArray? = _masterKey
 
     val vaultId: String
         get() = _vaultId ?: throw IllegalStateException("Vault is locked. No active vault ID.")

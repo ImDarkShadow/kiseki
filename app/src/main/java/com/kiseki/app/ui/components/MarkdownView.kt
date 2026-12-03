@@ -3,13 +3,16 @@ package com.kiseki.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,16 +78,17 @@ fun MarkdownView(
                     )
                 }
                 trimmed.startsWith("> ") -> {
-                    // Blockquote
+                    // Blockquote with full-height vertical accent bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
                             .padding(vertical = 4.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .width(3.dp)
-                                .height(22.dp)
+                                .fillMaxHeight()
                                 .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp))
                         )
                         Spacer(modifier = Modifier.width(10.dp))
@@ -116,14 +120,14 @@ fun MarkdownView(
                         )
                     }
                 }
-                trimmed.startsWith("---") || trimmed.startsWith("***") -> {
+                trimmed == "---" || trimmed == "***" || trimmed.startsWith("---") || trimmed.startsWith("***") -> {
                     // Horizontal rule
-                    Box(
+                    HorizontalDivider(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(1.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            .padding(vertical = 8.dp)
+                            .padding(vertical = 10.dp),
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                     )
                 }
                 trimmed.isEmpty() -> {

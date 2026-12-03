@@ -11,16 +11,18 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
@@ -29,13 +31,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,17 +45,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kiseki.app.domain.model.SearchResult
 import com.kiseki.app.ui.components.KisekiCard
 import com.kiseki.app.ui.components.KisekiEmptyState
+import com.kiseki.app.ui.components.KisekiSectionHeader
 import com.kiseki.app.ui.components.KisekiTagChip
+import com.kiseki.app.ui.components.KisekiTopHeader
+import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
+import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -64,9 +75,13 @@ fun SearchScreen(
     viewModel: VaultViewModel,
     onNavigateToDay: (String) -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
+    val diaryFont by viewModel.diaryFont.collectAsState()
+    val customFont = getFontFamily(diaryFont)
+    val recentSearches by viewModel.recentSearches.collectAsState()
+
     var query by remember { mutableStateOf("") }
-    var activeTag by remember { mutableStateOf(initialTag?.lowercase()) }
-    var recentSearches by remember { mutableStateOf(listOf("gratitude", "goals", "reflection")) }
+    var activeTag by remember(initialTag) { mutableStateOf(initialTag?.lowercase()) }
     var allTags by remember { mutableStateOf<List<String>>(emptyList()) }
     var searchResults by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
@@ -90,7 +105,7 @@ fun SearchScreen(
                 val results = entries.map { entry ->
                     SearchResult(
                         entry = entry,
-                        snippet = entry.body.replace(Regex("(?:\\s*#[a-zA-Z0-9_-]+)+$"), "").trim(),
+                        snippet = TextUtils.stripTrailingTags(entry.body),
                         rank = 0.0
                     )
                 }
@@ -101,7 +116,7 @@ fun SearchScreen(
             }
         } else if (query.trim().length >= 2) {
             isSearching = true
-            delay(300) // debounce
+            delay(250) // debounce
             withContext(Dispatchers.IO) {
                 val results = viewModel.journalRepo.search(query.trim())
                 withContext(Dispatchers.Main) {
@@ -115,179 +130,161 @@ fun SearchScreen(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 20.dp)
+    ) {
+        KisekiTopHeader(
+            eyebrow = "KISEKI · VAULT",
+            title = "Search"
+        )
+
+        // Search Bar Input Container
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(bottom = 8.dp),
+                    .defaultMinSize(minHeight = 54.dp)
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "KISEKI · SEARCH",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 3.sp
-                    )
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = "Search",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
-            }
 
-            // Search Bar Input Container
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "Search",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Spacer(modifier = Modifier.width(8.dp))
 
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    if (activeTag != null) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceBright,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "#$activeTag",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Remove tag",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clickable { activeTag = null }
-                                )
-                            }
-                        }
-                    } else {
-                        TextField(
-                            value = query,
-                            onValueChange = {
-                                query = it
-                                if (activeTag != null) activeTag = null
-                            },
-                            placeholder = {
-                                Text(
-                                    text = "Search thoughts, tags, memories...",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        color = MaterialTheme.colorScheme.outline
-                                    )
-                                )
-                            },
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent,
-                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
+                if (activeTag != null) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        KisekiTagChip(
+                            name = activeTag!!,
+                            isSelected = true,
+                            onRemove = { activeTag = null }
                         )
                     }
-
-                    if (query.isNotEmpty() || activeTag != null) {
-                        IconButton(
-                            onClick = {
-                                query = ""
-                                activeTag = null
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Clear",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                } else {
+                    TextField(
+                        value = query,
+                        onValueChange = {
+                            query = it
+                            if (activeTag != null) activeTag = null
+                        },
+                        placeholder = {
+                            Text(
+                                text = "Search thoughts, tags, memories...",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.outline
+                                )
                             )
-                        }
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                focusManager.clearFocus()
+                                viewModel.addRecentSearch(query)
+                            }
+                        ),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (query.isNotEmpty() || activeTag != null) {
+                    IconButton(
+                        onClick = {
+                            query = ""
+                            activeTag = null
+                        },
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Clear",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-            // Multilingual note
-            Text(
-                text = "Supports English, বাংলা, हिन्दी & prefix search (term*)",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    color = MaterialTheme.colorScheme.outline,
-                    fontSize = 11.sp
-                )
+        // Multilingual note
+        Text(
+            text = "Supports English, বাংলা, हिन्दी & prefix search (term*)",
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = MaterialTheme.colorScheme.outline,
+                fontSize = 11.sp
             )
+        )
 
-            Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-            if (isSearching) {
+        if (isSearching) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        } else if (activeTag == null && query.trim().length < 2) {
+            // Default View: Tags & Recent searches
+            if (allTags.isEmpty() && recentSearches.isEmpty()) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(160.dp),
+                        .fillMaxSize()
+                        .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(28.dp)
+                    KisekiEmptyState(
+                        icon = Icons.Default.Search,
+                        title = "Search your vault",
+                        message = "Enter at least 2 characters to search entries, or tag your memories to filter them here."
                     )
                 }
-            } else if (activeTag == null && query.trim().length < 2) {
-                // Default View: Tags & Recent searches
+            } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                    contentPadding = PaddingValues(bottom = 80.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(bottom = 32.dp)
                 ) {
                     if (allTags.isNotEmpty()) {
                         item {
-                            Text(
-                                text = "TAGS IN VAULT",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.sp
-                                )
+                            KisekiSectionHeader(
+                                title = "Tags in Vault",
+                                modifier = Modifier.padding(bottom = 6.dp)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
                             OptInFlowRow(
                                 tags = allTags,
                                 onTagClick = { tag ->
                                     activeTag = tag.lowercase()
                                     query = ""
+                                    focusManager.clearFocus()
                                 }
                             )
                         }
@@ -295,13 +292,10 @@ fun SearchScreen(
 
                     if (recentSearches.isNotEmpty()) {
                         item {
-                            Text(
-                                text = "RECENT SEARCHES",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.sp
-                                )
+                            KisekiSectionHeader(
+                                title = "Recent Searches",
+                                actionText = "Clear",
+                                onActionClick = { viewModel.clearRecentSearches() }
                             )
                         }
 
@@ -334,46 +328,53 @@ fun SearchScreen(
                         }
                     }
                 }
-            } else if (searchResults.isEmpty()) {
-                // Empty search results state
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    KisekiEmptyState(
-                        title = "No matching memories",
-                        message = "Try searching for a different keyword or selecting a tag above.",
-                        actionText = "Clear search",
-                        onActionClick = {
-                            query = ""
-                            activeTag = null
+            }
+        } else if (searchResults.isEmpty()) {
+            // Empty search results state
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                KisekiEmptyState(
+                    icon = Icons.Default.Search,
+                    title = "No matching memories",
+                    message = "Try searching for a different keyword or selecting another tag.",
+                    actionText = "Clear search",
+                    onActionClick = {
+                        query = ""
+                        activeTag = null
+                    }
+                )
+            }
+        } else {
+            // Results list
+            Text(
+                text = "${TextUtils.pluralize(searchResults.size, "memory", "memories")} found",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium
+                ),
+                modifier = Modifier.padding(bottom = 10.dp)
+            )
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 32.dp)
+            ) {
+                items(searchResults, key = { it.entry.id }) { result ->
+                    SearchResultCard(
+                        result = result,
+                        customFont = customFont,
+                        onClick = {
+                            if (query.trim().length >= 2) {
+                                viewModel.addRecentSearch(query.trim())
+                            }
+                            onNavigateToDay(result.entry.date)
                         }
                     )
-                }
-            } else {
-                // Results list
-                Text(
-                    text = "${searchResults.size} ${if (searchResults.size == 1) "memory" else "memories"} found",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    modifier = Modifier.padding(bottom = 10.dp)
-                )
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 80.dp)
-                ) {
-                    items(searchResults) { result ->
-                        SearchResultCard(
-                            result = result,
-                            onClick = { onNavigateToDay(result.entry.date) }
-                        )
-                    }
                 }
             }
         }
@@ -403,13 +404,19 @@ private fun OptInFlowRow(
 @Composable
 private fun SearchResultCard(
     result: SearchResult,
+    customFont: androidx.compose.ui.text.font.FontFamily,
     onClick: () -> Unit
 ) {
+    val snippetAnnotated = rememberFtsSnippet(
+        raw = TextUtils.stripTrailingTags(result.snippet),
+        highlightColor = MaterialTheme.colorScheme.onSurface
+    )
+
     KisekiCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.History,
@@ -429,11 +436,12 @@ private fun SearchResultCard(
             }
 
             if (!result.entry.title.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = result.entry.title,
                     style = MaterialTheme.typography.titleMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
+                        fontFamily = customFont,
                         fontWeight = FontWeight.SemiBold
                     ),
                     maxLines = 1,
@@ -443,15 +451,39 @@ private fun SearchResultCard(
 
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = result.snippet.replace(Regex("<[^>]+>"), ""),
+                text = snippetAnnotated,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
+                    fontFamily = customFont,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp
                 ),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun rememberFtsSnippet(raw: String, highlightColor: Color): AnnotatedString {
+    return remember(raw, highlightColor) {
+        buildAnnotatedString {
+            var idx = 0
+            val regex = Regex("<b>(.*?)</b>")
+            for (match in regex.findAll(raw)) {
+                val start = match.range.first
+                if (start > idx) {
+                    append(raw.substring(idx, start).replace(Regex("<[^>]+>"), ""))
+                }
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = highlightColor))
+                append(match.groupValues[1])
+                pop()
+                idx = match.range.last + 1
+            }
+            if (idx < raw.length) {
+                append(raw.substring(idx).replace(Regex("<[^>]+>"), ""))
+            }
         }
     }
 }

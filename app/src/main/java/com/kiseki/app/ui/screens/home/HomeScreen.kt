@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -56,13 +58,16 @@ import com.kiseki.app.ui.components.KisekiCard
 import com.kiseki.app.ui.components.KisekiEmptyState
 import com.kiseki.app.ui.components.KisekiSectionHeader
 import com.kiseki.app.ui.components.KisekiTagChip
+import com.kiseki.app.ui.components.KisekiTopHeader
 import com.kiseki.app.ui.components.MoodSelectorRow
 import com.kiseki.app.ui.components.StackedMediaCarousel
+import com.kiseki.app.ui.theme.LocalIsDarkTheme
 import com.kiseki.app.ui.theme.MoodColors
 import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
 import com.kiseki.app.util.QuotesManager
+import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,56 +125,42 @@ fun HomeScreen(
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = 16.dp,
                 bottom = 100.dp
             )
         ) {
             // App Brand Wordmark & Streak Badge
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "KISEKI · 軌跡",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            letterSpacing = 3.sp
-                        )
-                    )
-                    if (streakStats.currentStreak > 0) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                KisekiTopHeader(
+                    eyebrow = "KISEKI · 軌跡",
+                    trailing = if (streakStats.currentStreak > 0) {
+                        {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.LocalFireDepartment,
-                                    contentDescription = null,
-                                    tint = MoodColors.Bad,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "${streakStats.currentStreak}d",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.LocalFireDepartment,
+                                        contentDescription = null,
+                                        tint = MoodColors.Bad,
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "${streakStats.currentStreak}d",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    )
+                                }
                             }
                         }
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
+                    } else null
+                )
             }
 
             // Editorial Greeting
@@ -236,10 +227,11 @@ fun HomeScreen(
                                         .rotate(180f)
                                 )
                                 if (streakStats.currentStreak > 0) {
+                                    val isDark = LocalIsDarkTheme.current
                                     Text(
                                         text = if (writtenToday) "Logged today" else "Keep your streak",
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            color = if (writtenToday) MoodColors.Good else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (writtenToday) MoodColors.getColor(MoodLevel.GOOD, isDark) else MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontWeight = FontWeight.Medium
                                         )
                                     )
@@ -299,7 +291,7 @@ fun HomeScreen(
                         entry = entry,
                         customFont = customFont,
                         vaultStorage = viewModel.storage,
-                        masterKey = viewModel.sessionKeyHolder.masterKey,
+                        masterKey = viewModel.sessionKeyHolder.masterKeyOrNull(),
                         onClick = { onNavigateToDay(entry.date) },
                         onTagClick = { onNavigateToSearchWithTag(it) },
                         modifier = Modifier.padding(bottom = 12.dp)
@@ -330,6 +322,7 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeMemoryCard(
     entry: JournalEntry,
@@ -340,7 +333,7 @@ fun HomeMemoryCard(
     onTagClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cleanBody = entry.body.replace("""(?:\s*#[a-zA-Z0-9_\u0080-\uFFFF-]+)+$""".toRegex(), "").trim()
+    val cleanBody = TextUtils.stripTrailingTags(entry.body)
     val timeStr = DateUtils.formatEntryTime(entry.createdAt)
 
     KisekiCard(
@@ -353,7 +346,8 @@ fun HomeMemoryCard(
                     media = entry.media,
                     vaultStorage = vaultStorage,
                     masterKey = masterKey,
-                    onCardClick = onClick
+                    onCardClick = onClick,
+                    modifier = Modifier.clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                 )
             }
 
@@ -415,10 +409,11 @@ fun HomeMemoryCard(
                     )
                 }
 
-                // Tags
+                // Tags (wrapping cleanly with FlowRow)
                 if (entry.tags.isNotEmpty()) {
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(top = 4.dp)
                     ) {
                         for (t in entry.tags) {

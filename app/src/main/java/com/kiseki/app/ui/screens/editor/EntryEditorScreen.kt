@@ -18,18 +18,23 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +56,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -65,7 +71,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,29 +100,35 @@ import com.kiseki.app.domain.model.Constants
 import com.kiseki.app.domain.model.MediaAttachment
 import com.kiseki.app.domain.model.MediaType
 import com.kiseki.app.domain.model.MoodLevel
+import com.kiseki.app.ui.components.DecryptedBitmapCache
 import com.kiseki.app.ui.components.DecryptedMediaThumbnail
 import com.kiseki.app.ui.components.KisekiSegmentedControl
 import com.kiseki.app.ui.components.KisekiTagChip
 import com.kiseki.app.ui.components.MarkdownView
 import com.kiseki.app.ui.components.MoodSelectorRow
 import com.kiseki.app.ui.components.StackedMediaCarousel
+import com.kiseki.app.ui.theme.LocalIsDarkTheme
+import com.kiseki.app.ui.theme.MoodColors
 import com.kiseki.app.ui.theme.getDiaryTextStyle
 import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
+import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-private val SUGGESTED_TAGS = listOf("gratitude", "reflection", "memory", "idea", "daily", "growth", "life", "goals")
-
 private enum class ViewMode {
     EDIT, PREVIEW
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class PendingCameraAction {
+    NONE, PHOTO, VIDEO
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EntryEditorScreen(
     date: String,
@@ -128,6 +139,7 @@ fun EntryEditorScreen(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val diaryFont by viewModel.diaryFont.collectAsState()
+    val isDark = LocalIsDarkTheme.current
     val customFont = getFontFamily(diaryFont)
 
     var viewMode by remember { mutableStateOf(ViewMode.EDIT) }
@@ -141,6 +153,8 @@ fun EntryEditorScreen(
 
     var initialTitle by remember { mutableStateOf("") }
     var initialBody by remember { mutableStateOf("") }
+    var initialTags by remember { mutableStateOf<List<String>>(emptyList()) }
+    var initialMood by remember { mutableStateOf<MoodLevel?>(null) }
 
     var isLoading by remember { mutableStateOf(entryId != null) }
     var isSaving by remember { mutableStateOf(false) }
@@ -154,6 +168,7 @@ fun EntryEditorScreen(
 
     // Temporary URI holders for camera capture
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraAction by remember { mutableStateOf(PendingCameraAction.NONE) }
 
     // Photo picker launcher
     val galleryPickerLauncher = rememberLauncherForActivityResult(
@@ -182,18 +197,34 @@ fun EntryEditorScreen(
         }
     }
 
-    // Camera permission launcher
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (!granted) {
-            Toast.makeText(context, "Camera permission is required to capture media", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     fun createTempUri(extension: String): Uri {
         val tempFile = File(context.cacheDir, "camera_${System.currentTimeMillis()}.$extension")
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", tempFile)
+    }
+
+    // Camera permission launcher (automatically continues pending capture once granted)
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingCameraAction
+        pendingCameraAction = PendingCameraAction.NONE
+        if (granted) {
+            when (action) {
+                PendingCameraAction.PHOTO -> {
+                    val uri = createTempUri("jpg")
+                    tempCameraUri = uri
+                    takePhotoLauncher.launch(uri)
+                }
+                PendingCameraAction.VIDEO -> {
+                    val uri = createTempUri("mp4")
+                    tempCameraUri = uri
+                    captureVideoLauncher.launch(uri)
+                }
+                PendingCameraAction.NONE -> {}
+            }
+        } else {
+            Toast.makeText(context, "Camera permission is required to capture media", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun hasCameraPermission(): Boolean {
@@ -215,11 +246,14 @@ fun EntryEditorScreen(
                         bodyValue = TextFieldValue(entry.body)
                         initialTitle = entry.title ?: ""
                         initialBody = entry.body
-                        selectedTags = entry.tags.map { it.name }
+                        val loadedTags = entry.tags.map { it.name }
+                        selectedTags = loadedTags
+                        initialTags = loadedTags
                         existingMedia = entry.media
                     }
                     if (mood != null) {
                         selectedMood = mood.mood
+                        initialMood = mood.mood
                     }
                     isLoading = false
                 }
@@ -230,6 +264,7 @@ fun EntryEditorScreen(
                 withContext(Dispatchers.Main) {
                     if (mood != null) {
                         selectedMood = mood.mood
+                        initialMood = mood.mood
                     }
                     isLoading = false
                 }
@@ -240,6 +275,8 @@ fun EntryEditorScreen(
     fun hasUnsavedChanges(): Boolean {
         return title != initialTitle ||
                 bodyValue.text != initialBody ||
+                selectedTags != initialTags ||
+                selectedMood != initialMood ||
                 pendingUris.isNotEmpty() ||
                 deletedMediaIds.isNotEmpty()
     }
@@ -256,7 +293,7 @@ fun EntryEditorScreen(
         handleBack()
     }
 
-    fun applyInlineFormat(prefix: String, suffix: String, defaultPlaceholder: String) {
+    fun applyInlineFormat(prefix: String, suffix: String, defaultPlaceholder: String, isBlockPrefix: Boolean = false) {
         val currentText = bodyValue.text
         val selection = bodyValue.selection
         val selectedText = if (selection.start != selection.end) {
@@ -264,7 +301,13 @@ fun EntryEditorScreen(
         } else {
             defaultPlaceholder
         }
-        val formatted = "$prefix$selectedText$suffix"
+        val effectivePrefix = if (isBlockPrefix) {
+            val needsNewline = selection.min > 0 && currentText[selection.min - 1] != '\n'
+            if (needsNewline) "\n$prefix" else prefix
+        } else {
+            prefix
+        }
+        val formatted = "$effectivePrefix$selectedText$suffix"
         val newText = currentText.substring(0, selection.min) + formatted + currentText.substring(selection.max)
         val cursorAfter = selection.min + formatted.length
         bodyValue = TextFieldValue(
@@ -274,58 +317,36 @@ fun EntryEditorScreen(
     }
 
     fun executeSave() {
-        if (title.isBlank() && bodyValue.text.isBlank() && pendingUris.isEmpty() && existingMedia.isEmpty()) {
+        val activeExistingCount = existingMedia.count { !deletedMediaIds.contains(it.id) }
+        if (title.isBlank() && bodyValue.text.isBlank() && pendingUris.isEmpty() && activeExistingCount == 0) {
             Toast.makeText(context, "Entry cannot be empty", Toast.LENGTH_SHORT).show()
             return
         }
 
         isSaving = true
         coroutineScope.launch(Dispatchers.IO) {
+            val encryptedFiles = mutableListOf<File>()
             try {
-                val masterKey = viewModel.sessionKeyHolder.masterKey
+                val masterKey = viewModel.sessionKeyHolder.masterKeyOrNull()
                     ?: throw IllegalStateException("Session locked")
 
                 val targetEntryId = entryId ?: UUID.randomUUID().toString()
-
-                // 1. FIRST: Save or update the entry so targetEntryId exists in `entries` table.
-                // This satisfies foreign key constraints for media attachments and tags.
                 val cleanTitle = title.trim().ifBlank { null }
                 val cleanBody = bodyValue.text.trim()
 
-                if (entryId != null) {
-                    viewModel.journalRepo.updateEntry(
-                        id = entryId,
-                        title = cleanTitle,
-                        body = cleanBody,
-                        tags = selectedTags
-                    )
-                } else {
-                    viewModel.journalRepo.createEntry(
-                        date = date,
-                        title = cleanTitle,
-                        body = cleanBody,
-                        tags = selectedTags,
-                        customId = targetEntryId
-                    )
-                }
-
-                // 2. SECOND: Process and encrypt pending media (targetEntryId now exists in entries)
-                val newlySavedMedia = mutableListOf<MediaAttachment>()
-                val activeExistingCount = existingMedia.count { !deletedMediaIds.contains(it.id) }
-
-                for ((idx, uri) in pendingUris.withIndex()) {
+                // Encrypt pending media files before entering DB transaction
+                val pendingAttachments = pendingUris.mapIndexed { idx, uri ->
                     val mediaId = UUID.randomUUID().toString()
                     val fileName = "$mediaId.enc"
                     val destFile = File(viewModel.storage.mediaDir, fileName)
-
                     val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
                     val isVideo = mimeType.startsWith("video")
 
-                    // Stream encrypt into media storage
                     CryptoEngine.encryptFile(context, uri, destFile, masterKey)
+                    encryptedFiles.add(destFile)
 
                     val encSize = destFile.length()
-                    val attachment = MediaAttachment(
+                    MediaAttachment(
                         id = mediaId,
                         entryId = targetEntryId,
                         mediaType = if (isVideo) MediaType.VIDEO else MediaType.PHOTO,
@@ -337,33 +358,67 @@ fun EntryEditorScreen(
                         createdAt = DateUtils.nowISO(),
                         updatedAt = DateUtils.nowISO()
                     )
-                    viewModel.mediaRepo.save(attachment)
-                    newlySavedMedia.add(attachment)
                 }
 
-                // 3. Remove deleted media
+                // Atomic DB persistence for entry, tags, media, mood, and daily summary
+                val db = viewModel.dbManager.getDb()
+                db.beginTransaction()
+                try {
+                    if (entryId != null) {
+                        viewModel.journalRepo.updateEntry(
+                            id = entryId,
+                            title = cleanTitle,
+                            body = cleanBody,
+                            tags = selectedTags
+                        )
+                    } else {
+                        viewModel.journalRepo.createEntry(
+                            date = date,
+                            title = cleanTitle,
+                            body = cleanBody,
+                            tags = selectedTags,
+                            customId = targetEntryId
+                        )
+                    }
+
+                    for (attachment in pendingAttachments) {
+                        viewModel.mediaRepo.save(attachment)
+                    }
+
+                    for (delId in deletedMediaIds) {
+                        viewModel.mediaRepo.delete(delId)
+                        DecryptedBitmapCache.remove(delId)
+                    }
+
+                    selectedMood?.let {
+                        viewModel.moodRepo.setMood(date, it)
+                    }
+
+                    viewModel.summaryRepo.refresh(date)
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+
+                // Delete removed media files from disk after transaction succeeds
                 for (delId in deletedMediaIds) {
                     val media = existingMedia.find { it.id == delId }
                     if (media != null) {
-                        viewModel.mediaRepo.delete(media.id)
-                        val f = File(viewModel.storage.mediaDir, media.fileName)
-                        if (f.exists()) f.delete()
+                        viewModel.storage.deleteMediaFile(media.fileName)
                     }
                 }
-
-                // 4. Update mood
-                selectedMood?.let {
-                    viewModel.moodRepo.setMood(date, it)
-                }
-
-                // 5. Refresh daily summary
-                viewModel.summaryRepo.refresh(date)
 
                 withContext(Dispatchers.Main) {
                     isSaving = false
                     onNavigateBack()
                 }
             } catch (e: Exception) {
+                // Clean up newly encrypted files if save failed
+                for (f in encryptedFiles) {
+                    try {
+                        if (f.exists()) f.delete()
+                    } catch (_: Exception) {}
+                }
                 withContext(Dispatchers.Main) {
                     isSaving = false
                     Toast.makeText(context, "Failed to save: ${e.message}", Toast.LENGTH_LONG).show()
@@ -378,10 +433,10 @@ fun EntryEditorScreen(
         coroutineScope.launch(Dispatchers.IO) {
             try {
                 for (m in existingMedia) {
-                    val f = File(viewModel.storage.mediaDir, m.fileName)
-                    if (f.exists()) f.delete()
+                    viewModel.storage.deleteMediaFile(m.fileName)
+                    DecryptedBitmapCache.remove(m.id)
                 }
-                viewModel.journalRepo.deleteEntry(entryId)
+                viewModel.journalRepo.permanentDelete(entryId)
                 viewModel.summaryRepo.refresh(date)
                 withContext(Dispatchers.Main) {
                     isSaving = false
@@ -410,21 +465,17 @@ fun EntryEditorScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 title = {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        KisekiSegmentedControl(
-                            options = listOf("Edit", "Preview"),
-                            selectedIndex = if (viewMode == ViewMode.EDIT) 0 else 1,
-                            onOptionSelected = { idx ->
-                                viewMode = if (idx == 0) ViewMode.EDIT else ViewMode.PREVIEW
-                            }
-                        )
-                    }
+                    KisekiSegmentedControl(
+                        options = listOf("Edit", "Preview"),
+                        selectedIndex = if (viewMode == ViewMode.EDIT) 0 else 1,
+                        onOptionSelected = { idx ->
+                            viewMode = if (idx == 0) ViewMode.EDIT else ViewMode.PREVIEW
+                        }
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = { handleBack() }) {
@@ -464,110 +515,105 @@ fun EntryEditorScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         },
         bottomBar = {
             if (viewMode == ViewMode.EDIT) {
-                // Formatting toolbar that floats cleanly above soft keyboard
+                // Formatting toolbar anchored cleanly above keyboard or navigation bar (without double gap)
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .imePadding()
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        IconButton(
+                            onClick = { showMediaSheet = true },
+                            modifier = Modifier.size(44.dp)
                         ) {
-                            IconButton(
-                                onClick = { showMediaSheet = true },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AddPhotoAlternate,
-                                    contentDescription = "Attach Media",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("**", "**", "bold") },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FormatBold,
-                                    contentDescription = "Bold",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("*", "*", "italic") },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FormatItalic,
-                                    contentDescription = "Italic",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("~~", "~~", "text") },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FormatStrikethrough,
-                                    contentDescription = "Strikethrough",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("\n## ", "\n", "Heading") },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Title,
-                                    contentDescription = "Heading",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("\n> ", "\n", "Quote") },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FormatQuote,
-                                    contentDescription = "Quote",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("\n- ", "\n", "List item") },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                    contentDescription = "Bullet List",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.AddPhotoAlternate,
+                                contentDescription = "Attach Media",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { applyInlineFormat("**", "**", "bold") },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FormatBold,
+                                contentDescription = "Bold",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { applyInlineFormat("*", "*", "italic") },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FormatItalic,
+                                contentDescription = "Italic",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { applyInlineFormat("~~", "~~", "text") },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FormatStrikethrough,
+                                contentDescription = "Strikethrough",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { applyInlineFormat("## ", "\n", "Heading", isBlockPrefix = true) },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Title,
+                                contentDescription = "Heading",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { applyInlineFormat("> ", "\n", "Quote", isBlockPrefix = true) },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FormatQuote,
+                                contentDescription = "Quote",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { applyInlineFormat("- ", "\n", "List item", isBlockPrefix = true) },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = "Bullet List",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
@@ -581,6 +627,7 @@ fun EntryEditorScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
@@ -597,7 +644,7 @@ fun EntryEditorScreen(
                 }
 
                 Text(
-                    text = "${DateUtils.formatLongDate(date)} · ${DateUtils.countWords(bodyValue.text)} words",
+                    text = "${DateUtils.formatLongDate(date)} · ${TextUtils.pluralize(DateUtils.countWords(bodyValue.text), "word")}",
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -607,7 +654,7 @@ fun EntryEditorScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -616,7 +663,7 @@ fun EntryEditorScreen(
                             Box(
                                 modifier = Modifier
                                     .size(10.dp)
-                                    .background(Constants.getMoodColorCompose(selectedMood!!), CircleShape)
+                                    .background(MoodColors.getColor(selectedMood!!, isDark), CircleShape)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -631,23 +678,12 @@ fun EntryEditorScreen(
 
                 if (selectedTags.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         selectedTags.forEach { tag ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = RoundedCornerShape(16.dp)
-                            ) {
-                                Text(
-                                    text = "#$tag",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = MaterialTheme.colorScheme.primary
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
+                            KisekiTagChip(name = tag)
                         }
                     }
                 }
@@ -657,15 +693,47 @@ fun EntryEditorScreen(
                     StackedMediaCarousel(
                         mediaList = activeExisting,
                         sessionKeyHolder = viewModel.sessionKeyHolder,
-                        storage = viewModel.storage
+                        storage = viewModel.storage,
+                        modifier = Modifier.clip(RoundedCornerShape(12.dp))
                     )
                 }
 
+                if (pendingUris.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pendingUris.forEach { uri ->
+                            AsyncImage(
+                                model = uri,
+                                contentDescription = "Pending media",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            )
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(20.dp))
-                MarkdownView(
-                    content = bodyValue.text,
-                    diaryFont = diaryFont
-                )
+                if (bodyValue.text.isBlank()) {
+                    Text(
+                        text = "Nothing written yet.",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    )
+                } else {
+                    MarkdownView(
+                        content = bodyValue.text,
+                        diaryFont = diaryFont
+                    )
+                }
             }
         } else {
             // Edit Mode
@@ -691,7 +759,7 @@ fun EntryEditorScreen(
                         )
                     )
                     Text(
-                        text = "$wc words · $readTime min read",
+                        text = "${TextUtils.pluralize(wc, "word")} · $readTime min read",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = MaterialTheme.colorScheme.outline
                         )
@@ -762,7 +830,7 @@ fun EntryEditorScreen(
                         )
                     }
 
-                    SUGGESTED_TAGS.filter { !selectedTags.contains(it) }.forEach { suggestion ->
+                    Constants.SUGGESTED_TAGS.filter { !selectedTags.contains(it) }.forEach { suggestion ->
                         KisekiTagChip(
                             name = suggestion,
                             onClick = {
@@ -928,8 +996,10 @@ fun EntryEditorScreen(
     if (showDiscardDialog) {
         AlertDialog(
             onDismissRequest = { showDiscardDialog = false },
-            title = { Text("Discard Changes?") },
-            text = { Text("You have unsaved edits in this entry. Are you sure you want to discard them?") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Discard Changes?", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
+            text = { Text("You have unsaved edits in this entry. Are you sure you want to discard them?", style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 TextButton(onClick = {
                     showDiscardDialog = false
@@ -940,7 +1010,7 @@ fun EntryEditorScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDiscardDialog = false }) {
-                    Text("Keep Editing")
+                    Text("Keep Editing", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -950,8 +1020,10 @@ fun EntryEditorScreen(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("Delete Entry?") },
-            text = { Text("Are you sure you want to delete this memory? This cannot be undone.") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Delete Entry?", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
+            text = { Text("Are you sure you want to delete this memory? This cannot be undone.", style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteDialog = false
@@ -962,7 +1034,7 @@ fun EntryEditorScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteDialog = false }) {
-                    Text("Cancel")
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -975,14 +1047,17 @@ fun EntryEditorScreen(
                 showTagDialog = false
                 newTagInput = ""
             },
-            title = { Text("Add Tag") },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Add Tag", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
             text = {
                 OutlinedTextField(
                     value = newTagInput,
                     onValueChange = { newTagInput = it.trim().replace("#", "") },
                     placeholder = { Text("e.g. gratitude") },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
@@ -994,7 +1069,7 @@ fun EntryEditorScreen(
                     newTagInput = ""
                     showTagDialog = false
                 }) {
-                    Text("Add")
+                    Text("Add", color = MaterialTheme.colorScheme.onSurface)
                 }
             },
             dismissButton = {
@@ -1002,7 +1077,7 @@ fun EntryEditorScreen(
                     newTagInput = ""
                     showTagDialog = false
                 }) {
-                    Text("Cancel")
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -1012,11 +1087,13 @@ fun EntryEditorScreen(
     if (showMediaSheet) {
         ModalBottomSheet(
             onDismissRequest = { showMediaSheet = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {
                 Text(
@@ -1034,16 +1111,18 @@ fun EntryEditorScreen(
                         Icon(
                             imageVector = Icons.Default.PhotoLibrary,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable {
-                        showMediaSheet = false
-                        galleryPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                        )
-                    }
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            showMediaSheet = false
+                            galleryPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                            )
+                        }
                 )
 
                 ListItem(
@@ -1052,20 +1131,23 @@ fun EntryEditorScreen(
                         Icon(
                             imageVector = Icons.Default.CameraAlt,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable {
-                        showMediaSheet = false
-                        if (hasCameraPermission()) {
-                            val uri = createTempUri("jpg")
-                            tempCameraUri = uri
-                            takePhotoLauncher.launch(uri)
-                        } else {
-                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            showMediaSheet = false
+                            if (hasCameraPermission()) {
+                                val uri = createTempUri("jpg")
+                                tempCameraUri = uri
+                                takePhotoLauncher.launch(uri)
+                            } else {
+                                pendingCameraAction = PendingCameraAction.PHOTO
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
                         }
-                    }
                 )
 
                 ListItem(
@@ -1074,23 +1156,26 @@ fun EntryEditorScreen(
                         Icon(
                             imageVector = Icons.Default.Videocam,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable {
-                        showMediaSheet = false
-                        if (hasCameraPermission()) {
-                            val uri = createTempUri("mp4")
-                            tempCameraUri = uri
-                            captureVideoLauncher.launch(uri)
-                        } else {
-                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            showMediaSheet = false
+                            if (hasCameraPermission()) {
+                                val uri = createTempUri("mp4")
+                                tempCameraUri = uri
+                                captureVideoLauncher.launch(uri)
+                            } else {
+                                pendingCameraAction = PendingCameraAction.VIDEO
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
                         }
-                    }
                 )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }

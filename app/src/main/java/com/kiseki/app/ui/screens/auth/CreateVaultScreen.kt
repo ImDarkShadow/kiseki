@@ -187,6 +187,7 @@ fun CreateVaultScreen(
                     }
                 },
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                enabled = !creating,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Next
@@ -221,6 +222,8 @@ fun CreateVaultScreen(
                     )
                 },
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                enabled = !creating,
+                isError = confirm.isNotEmpty() && !isMatchValid,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done

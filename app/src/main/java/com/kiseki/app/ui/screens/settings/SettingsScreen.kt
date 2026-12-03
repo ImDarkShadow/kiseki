@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,8 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,9 +65,11 @@ import com.kiseki.app.domain.model.Constants.ThemeMode
 import com.kiseki.app.domain.model.VaultStats
 import com.kiseki.app.ui.components.KisekiCard
 import com.kiseki.app.ui.components.KisekiSectionHeader
+import com.kiseki.app.ui.components.KisekiTopHeader
 import com.kiseki.app.ui.theme.getDiaryTextStyle
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
+import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -131,21 +130,37 @@ fun SettingsScreen(
     }
 
     fun shareExportedFile(file: File, mimeType: String) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Export Vault"))
+        } catch (e: Exception) {
+            Toast.makeText(context, "No app available to share exported file", Toast.LENGTH_SHORT).show()
         }
-        context.startActivity(Intent.createChooser(intent, "Export Vault"))
     }
 
-    fun executeImport(file: File, pass: String?) {
+    fun cleanupTempImportFile() {
+        pendingImportFile?.let { f ->
+            try {
+                if (f.exists()) f.delete()
+            } catch (_: Exception) {}
+        }
+        pendingImportFile = null
+    }
+
+    fun executeImport(file: File, pass: String?, fallbackToDialogOnFail: Boolean = false) {
         isImporting = true
         importError = null
         coroutineScope.launch(Dispatchers.IO) {
             try {
                 val res = viewModel.exportImportService.importBackup(file, pass)
+                try {
+                    if (file.exists()) file.delete()
+                } catch (_: Exception) {}
                 withContext(Dispatchers.Main) {
                     isImporting = false
                     showImportPasswordDialog = false
@@ -153,7 +168,7 @@ fun SettingsScreen(
                     importPasswordInput = ""
                     Toast.makeText(
                         context,
-                        "Import successful! ${res.entriesImported} entries restored.",
+                        "Import successful! ${TextUtils.pluralize(res.entriesImported, "entry", "entries")} restored.",
                         Toast.LENGTH_LONG
                     ).show()
                     refreshStats()
@@ -161,7 +176,12 @@ fun SettingsScreen(
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     isImporting = false
-                    importError = e.message ?: "Incorrect password or corrupt file"
+                    if (fallbackToDialogOnFail) {
+                        importError = null
+                        showImportPasswordDialog = true
+                    } else {
+                        importError = e.message ?: "Incorrect password or corrupt file"
+                    }
                 }
             }
         }
@@ -173,9 +193,12 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             coroutineScope.launch(Dispatchers.IO) {
+                var tempFile: File? = null
                 try {
-                    val tempFile = File(context.cacheDir, "import_temp_${System.currentTimeMillis()}")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
+                    tempFile = File(context.cacheDir, "import_temp_${System.currentTimeMillis()}")
+                    val stream = context.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Cannot open selected file")
+                    stream.use { input ->
                         FileOutputStream(tempFile).use { output ->
                             input.copyTo(output)
                         }
@@ -183,14 +206,24 @@ fun SettingsScreen(
 
                     val inspect = viewModel.exportImportService.inspectBackup(tempFile)
                     withContext(Dispatchers.Main) {
+                        cleanupTempImportFile()
                         pendingImportFile = tempFile
                         if (inspect.isEncrypted) {
-                            showImportPasswordDialog = true
+                            if (inspect.canAutoDecryptWithSessionKey) {
+                                executeImport(tempFile, null, fallbackToDialogOnFail = true)
+                            } else {
+                                importError = null
+                                importPasswordInput = ""
+                                showImportPasswordDialog = true
+                            }
                         } else {
                             executeImport(tempFile, null)
                         }
                     }
                 } catch (e: Exception) {
+                    try {
+                        if (tempFile?.exists() == true) tempFile.delete()
+                    } catch (_: Exception) {}
                     withContext(Dispatchers.Main) {
                         Toast.makeText(context, "Failed to read file: ${e.message}", Toast.LENGTH_LONG).show()
                     }
@@ -199,35 +232,19 @@ fun SettingsScreen(
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp)
-        ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "SETTINGS",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        letterSpacing = 2.sp
-                    )
-                )
-            }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+    ) {
+        KisekiTopHeader(
+            eyebrow = "KISEKI · PREFERENCES",
+            title = "Settings"
+        )
 
-            Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
             // APPEARANCE & THEME SECTION
             KisekiSectionHeader(title = "APPEARANCE & THEME")
@@ -345,10 +362,20 @@ fun SettingsScreen(
                         label = "Export as Markdown (.md)",
                         icon = Icons.Default.Upload,
                         onClick = {
+                            if (isExporting) return@SettingsItemRow
+                            isExporting = true
                             coroutineScope.launch(Dispatchers.IO) {
-                                val file = viewModel.exportImportService.exportMarkdown()
-                                withContext(Dispatchers.Main) {
-                                    shareExportedFile(file, "text/markdown")
+                                try {
+                                    val file = viewModel.exportImportService.exportMarkdown()
+                                    withContext(Dispatchers.Main) {
+                                        isExporting = false
+                                        shareExportedFile(file, "text/markdown")
+                                    }
+                                } catch (e: Exception) {
+                                    withContext(Dispatchers.Main) {
+                                        isExporting = false
+                                        Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+                                    }
                                 }
                             }
                         }
@@ -358,10 +385,20 @@ fun SettingsScreen(
                         label = "Export as Plain JSON (.json)",
                         icon = Icons.Default.Upload,
                         onClick = {
+                            if (isExporting) return@SettingsItemRow
+                            isExporting = true
                             coroutineScope.launch(Dispatchers.IO) {
-                                val file = viewModel.exportImportService.exportJson()
-                                withContext(Dispatchers.Main) {
-                                    shareExportedFile(file, "application/json")
+                                try {
+                                    val file = viewModel.exportImportService.exportJson()
+                                    withContext(Dispatchers.Main) {
+                                        isExporting = false
+                                        shareExportedFile(file, "application/json")
+                                    }
+                                } catch (e: Exception) {
+                                    withContext(Dispatchers.Main) {
+                                        isExporting = false
+                                        Toast.makeText(context, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+                                    }
                                 }
                             }
                         }
@@ -386,8 +423,12 @@ fun SettingsScreen(
                     label = "GitHub Repository",
                     isExternal = true,
                     onClick = {
-                        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/prasandutta/LifeVault"))
-                        context.startActivity(browserIntent)
+                        try {
+                            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/prasandutta/LifeVault"))
+                            context.startActivity(browserIntent)
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "No browser app found", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 )
             }
@@ -415,8 +456,7 @@ fun SettingsScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(80.dp))
-        }
+            Spacer(modifier = Modifier.height(36.dp))
     }
 
     // Theme Mode Dialog
@@ -595,8 +635,16 @@ fun SettingsScreen(
     if (showBioPasswordDialog) {
         val activity = context as? FragmentActivity
         AlertDialog(
-            onDismissRequest = { if (!isBioLoading) showBioPasswordDialog = false },
-            title = { Text("Enable Fingerprint Lock") },
+            onDismissRequest = {
+                if (!isBioLoading) {
+                    showBioPasswordDialog = false
+                    bioPasswordInput = ""
+                    bioError = null
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Enable Fingerprint Lock", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
             text = {
                 Column {
                     Text(
@@ -606,10 +654,14 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                     OutlinedTextField(
                         value = bioPasswordInput,
-                        onValueChange = { bioPasswordInput = it },
-                        placeholder = { Text("Master Password") },
+                        onValueChange = {
+                            bioPasswordInput = it
+                            bioError = null
+                        },
+                        placeholder = { Text("Master password") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        enabled = !isBioLoading,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -632,37 +684,50 @@ fun SettingsScreen(
                         if (activity != null) {
                             isBioLoading = true
                             bioError = null
-                            BiometricLockManager.enableBiometric(
-                                activity = activity,
-                                masterPassword = bioPasswordInput,
-                                onSuccess = {
+                            coroutineScope.launch {
+                                val verified = viewModel.verifyMasterPassword(bioPasswordInput)
+                                if (!verified) {
                                     isBioLoading = false
-                                    showBioPasswordDialog = false
-                                    biometricStatus = BiometricLockManager.canAuthenticate(context)
-                                    Toast.makeText(context, "Fingerprint lock enabled!", Toast.LENGTH_SHORT).show()
-                                },
-                                onError = { err ->
-                                    isBioLoading = false
-                                    bioError = err
+                                    bioError = "Incorrect master password"
+                                    return@launch
                                 }
-                            )
+                                BiometricLockManager.enableBiometric(
+                                    activity = activity,
+                                    masterPassword = bioPasswordInput,
+                                    onSuccess = {
+                                        isBioLoading = false
+                                        showBioPasswordDialog = false
+                                        bioPasswordInput = ""
+                                        biometricStatus = BiometricLockManager.canAuthenticate(context)
+                                        Toast.makeText(context, "Fingerprint lock enabled", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onError = { err ->
+                                        isBioLoading = false
+                                        bioError = err
+                                    }
+                                )
+                            }
                         }
                     },
                     enabled = !isBioLoading
                 ) {
                     if (isBioLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Text("Authorize")
+                        Text("Authorize", color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showBioPasswordDialog = false },
+                    onClick = {
+                        showBioPasswordDialog = false
+                        bioPasswordInput = ""
+                        bioError = null
+                    },
                     enabled = !isBioLoading
                 ) {
-                    Text("Cancel")
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -671,12 +736,19 @@ fun SettingsScreen(
     // Export Dialog
     if (showExportDialog) {
         AlertDialog(
-            onDismissRequest = { if (!isExporting) showExportDialog = false },
-            title = { Text("Export Encrypted Vault") },
+            onDismissRequest = {
+                if (!isExporting) {
+                    showExportDialog = false
+                    exportPasswordInput = ""
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Export Encrypted Vault", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
             text = {
                 Column {
                     Text(
-                        text = "Your entire vault including memories, moods, and photos will be encrypted with Argon2id + AES-256.\n\nOptional: Enter a custom password for this backup, or leave blank to use your master key.",
+                        text = "Your entire vault including memories, moods, and photos will be encrypted with Argon2id + AES-256.\n\nOptional: Enter a custom password for this backup, or leave blank to use your master password.",
                         style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
@@ -686,6 +758,7 @@ fun SettingsScreen(
                         placeholder = { Text("Custom backup password (optional)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        enabled = !isExporting,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -716,18 +789,21 @@ fun SettingsScreen(
                     enabled = !isExporting
                 ) {
                     if (isExporting) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Text("Export Now")
+                        Text("Export Now", color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showExportDialog = false },
+                    onClick = {
+                        showExportDialog = false
+                        exportPasswordInput = ""
+                    },
                     enabled = !isExporting
                 ) {
-                    Text("Cancel")
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -736,8 +812,17 @@ fun SettingsScreen(
     // Import Password Dialog
     if (showImportPasswordDialog && pendingImportFile != null) {
         AlertDialog(
-            onDismissRequest = { if (!isImporting) showImportPasswordDialog = false },
-            title = { Text("Encrypted Backup Detected") },
+            onDismissRequest = {
+                if (!isImporting) {
+                    showImportPasswordDialog = false
+                    importPasswordInput = ""
+                    importError = null
+                    cleanupTempImportFile()
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("Encrypted Backup Detected", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
             text = {
                 Column {
                     Text(
@@ -747,10 +832,14 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                     OutlinedTextField(
                         value = importPasswordInput,
-                        onValueChange = { importPasswordInput = it },
-                        placeholder = { Text("Backup Password") },
+                        onValueChange = {
+                            importPasswordInput = it
+                            importError = null
+                        },
+                        placeholder = { Text("Backup password") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        enabled = !isImporting,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -775,18 +864,23 @@ fun SettingsScreen(
                     enabled = !isImporting
                 ) {
                     if (isImporting) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Text("Decrypt & Import")
+                        Text("Decrypt & Import", color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showImportPasswordDialog = false },
+                    onClick = {
+                        showImportPasswordDialog = false
+                        importPasswordInput = ""
+                        importError = null
+                        cleanupTempImportFile()
+                    },
                     enabled = !isImporting
                 ) {
-                    Text("Cancel")
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -854,7 +948,7 @@ private fun SettingsItemRow(
             Icon(
                 imageVector = if (isExternal) Icons.AutoMirrored.Filled.OpenInNew else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.outlineVariant,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                 modifier = Modifier.size(18.dp)
             )
         }

@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Key
@@ -157,7 +159,8 @@ fun UnlockVaultScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .padding(horizontal = 28.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -223,6 +226,7 @@ fun UnlockVaultScreen(
                     }
                 },
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                enabled = !loading && !biometricLoading,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done
@@ -253,14 +257,14 @@ fun UnlockVaultScreen(
                     text = "Unlock Vault",
                     onClick = { executeUnlock(password) },
                     icon = Icons.Default.LockOpen,
-                    enabled = password.isNotBlank(),
+                    enabled = password.isNotBlank() && !biometricLoading,
                     isLoading = loading,
                     modifier = Modifier.weight(1f)
                 )
 
                 if (biometricAvailable) {
                     Surface(
-                        onClick = { triggerBiometrics() },
+                        onClick = { if (!loading && !biometricLoading) triggerBiometrics() },
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.size(50.dp)

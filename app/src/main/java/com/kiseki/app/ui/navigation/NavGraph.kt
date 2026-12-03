@@ -1,10 +1,12 @@
 package com.kiseki.app.ui.navigation
 
+import android.net.Uri
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -57,7 +59,8 @@ sealed class Screen(val route: String) {
     data object Storyline : Screen("storyline")
     data object Pixels : Screen("pixels")
     data object Search : Screen("search?tag={tag}") {
-        fun createRoute(tag: String? = null) = if (tag != null) "search?tag=$tag" else "search"
+        fun createRoute(tag: String? = null) =
+            if (!tag.isNullOrBlank()) "search?tag=${Uri.encode(tag)}" else "search"
     }
     data object Settings : Screen("settings")
     data object DayView : Screen("day_view/{date}") {
@@ -130,6 +133,7 @@ private fun MainAppScaffold(viewModel: VaultViewModel) {
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (isBottomBarVisible) {
                 val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
@@ -222,6 +226,9 @@ private fun MainAppScaffold(viewModel: VaultViewModel) {
                     },
                     onNavigateToEditor = { date, entryId ->
                         navController.navigate(Screen.Editor.createRoute(date, entryId))
+                    },
+                    onNavigateToSearchWithTag = { tag ->
+                        navController.navigate(Screen.Search.createRoute(tag))
                     }
                 )
             }
