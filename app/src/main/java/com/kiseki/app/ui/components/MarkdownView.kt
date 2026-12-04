@@ -17,16 +17,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kiseki.app.domain.model.Constants.DiaryFont
 import com.kiseki.app.ui.theme.getFontFamily
+import com.kiseki.app.util.MarkdownFormatter
 
 @Composable
 fun MarkdownView(
@@ -35,7 +32,20 @@ fun MarkdownView(
     modifier: Modifier = Modifier
 ) {
     val fontFamily = getFontFamily(diaryFont)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val outline = MaterialTheme.colorScheme.outline
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
     val lines = content.lines()
+
+    fun inline(text: String) = MarkdownFormatter.parseInlineMarkdown(
+        text = text,
+        primaryColor = primaryColor,
+        onSurfaceVariant = onSurfaceVariant,
+        outline = outline,
+        surfaceHigh = surfaceHigh,
+        preserveDelimiters = false
+    )
 
     Column(modifier = modifier) {
         var i = 0
@@ -46,7 +56,7 @@ fun MarkdownView(
             when {
                 trimmed.startsWith("### ") -> {
                     Text(
-                        text = parseInlineMarkdown(trimmed.removePrefix("### ")),
+                        text = inline(trimmed.removePrefix("### ")),
                         fontFamily = fontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 17.sp,
@@ -57,7 +67,7 @@ fun MarkdownView(
                 }
                 trimmed.startsWith("## ") -> {
                     Text(
-                        text = parseInlineMarkdown(trimmed.removePrefix("## ")),
+                        text = inline(trimmed.removePrefix("## ")),
                         fontFamily = fontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 19.sp,
@@ -68,7 +78,7 @@ fun MarkdownView(
                 }
                 trimmed.startsWith("# ") -> {
                     Text(
-                        text = parseInlineMarkdown(trimmed.removePrefix("# ")),
+                        text = inline(trimmed.removePrefix("# ")),
                         fontFamily = fontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 22.sp,
@@ -77,7 +87,7 @@ fun MarkdownView(
                         modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                     )
                 }
-                trimmed.startsWith("> ") -> {
+                trimmed.startsWith("> ") || trimmed == ">" -> {
                     // Blockquote with full-height vertical accent bar
                     Row(
                         modifier = Modifier
@@ -89,16 +99,16 @@ fun MarkdownView(
                             modifier = Modifier
                                 .width(3.dp)
                                 .fillMaxHeight()
-                                .background(MaterialTheme.colorScheme.outline, RoundedCornerShape(2.dp))
+                                .background(primaryColor.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = parseInlineMarkdown(trimmed.removePrefix("> ")),
+                            text = inline(trimmed.removePrefix(">").trimStart()),
                             fontFamily = fontFamily,
                             fontStyle = FontStyle.Italic,
                             fontSize = 15.sp,
                             lineHeight = 22.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = onSurfaceVariant
                         )
                     }
                 }
@@ -109,10 +119,16 @@ fun MarkdownView(
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
                     ) {
-                        Text("• ", color = MaterialTheme.colorScheme.outline, fontSize = 16.sp)
-                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = parseInlineMarkdown(trimmed.substring(2)),
+                            text = "•",
+                            color = primaryColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            lineHeight = 22.sp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = inline(trimmed.substring(2)),
                             fontFamily = fontFamily,
                             fontSize = 15.sp,
                             lineHeight = 22.sp,
@@ -120,7 +136,7 @@ fun MarkdownView(
                         )
                     }
                 }
-                trimmed == "---" || trimmed == "***" || trimmed.startsWith("---") || trimmed.startsWith("***") -> {
+                MarkdownFormatter.isHorizontalRule(trimmed) -> {
                     // Horizontal rule
                     HorizontalDivider(
                         modifier = Modifier
@@ -136,7 +152,7 @@ fun MarkdownView(
                 else -> {
                     // Normal paragraph
                     Text(
-                        text = parseInlineMarkdown(line),
+                        text = inline(line),
                         fontFamily = fontFamily,
                         fontSize = 15.sp,
                         lineHeight = 24.sp,
@@ -146,72 +162,6 @@ fun MarkdownView(
                 }
             }
             i++
-        }
-    }
-}
-
-/**
- * Lightweight inline markdown parser for bold (**text**), italic (*text*),
- * strikethrough (~~text~~), inline code (`code`), and tags (#tag).
- */
-@Composable
-private fun parseInlineMarkdown(text: String): AnnotatedString {
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
-    val outline = MaterialTheme.colorScheme.outline
-    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
-
-    return buildAnnotatedString {
-        var cursor = 0
-        val regex = Regex("""(\*\*(.+?)\*\*|\*(.+?)\*|~~(.+?)~~|`(.+?)`|(#[a-zA-Z0-9_\u0080-\uFFFF-]+))""")
-        val matches = regex.findAll(text)
-
-        for (match in matches) {
-            val start = match.range.first
-            val end = match.range.last + 1
-
-            if (start > cursor) {
-                append(text.substring(cursor, start))
-            }
-
-            val fullMatch = match.value
-            when {
-                fullMatch.startsWith("**") && fullMatch.endsWith("**") -> {
-                    val inner = fullMatch.substring(2, fullMatch.length - 2)
-                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = onSurface))
-                    append(inner)
-                    pop()
-                }
-                fullMatch.startsWith("*") && fullMatch.endsWith("*") -> {
-                    val inner = fullMatch.substring(1, fullMatch.length - 1)
-                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic, color = onSurface))
-                    append(inner)
-                    pop()
-                }
-                fullMatch.startsWith("~~") && fullMatch.endsWith("~~") -> {
-                    val inner = fullMatch.substring(2, fullMatch.length - 2)
-                    pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = outline))
-                    append(inner)
-                    pop()
-                }
-                fullMatch.startsWith("`") && fullMatch.endsWith("`") -> {
-                    val inner = fullMatch.substring(1, fullMatch.length - 1)
-                    pushStyle(SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = surfaceHigh, color = onSurface))
-                    append(inner)
-                    pop()
-                }
-                fullMatch.startsWith("#") -> {
-                    pushStyle(SpanStyle(color = onSurfaceVariant, fontWeight = FontWeight.Medium))
-                    append(fullMatch)
-                    pop()
-                }
-                else -> append(fullMatch)
-            }
-            cursor = end
-        }
-
-        if (cursor < text.length) {
-            append(text.substring(cursor))
         }
     }
 }

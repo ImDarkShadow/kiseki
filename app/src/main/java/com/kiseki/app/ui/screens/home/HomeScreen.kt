@@ -66,6 +66,7 @@ import com.kiseki.app.ui.theme.MoodColors
 import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
+import com.kiseki.app.util.MarkdownFormatter
 import com.kiseki.app.util.QuotesManager
 import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
@@ -396,11 +397,24 @@ fun HomeMemoryCard(
                 }
 
                 if (cleanBody.isNotEmpty()) {
+                    val primary = MaterialTheme.colorScheme.primary
+                    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+                    val outline = MaterialTheme.colorScheme.outline
+                    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+                    val formattedPreview = remember(cleanBody, primary, onSurfaceVariant, outline, surfaceHigh) {
+                        MarkdownFormatter.formatMarkdownPreview(
+                            text = cleanBody,
+                            primaryColor = primary,
+                            onSurfaceVariant = onSurfaceVariant,
+                            outline = outline,
+                            surfaceHigh = surfaceHigh
+                        )
+                    }
                     Text(
-                        text = cleanBody,
+                        text = formattedPreview,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontFamily = customFont,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = onSurfaceVariant,
                             lineHeight = 22.sp
                         ),
                         maxLines = 2,

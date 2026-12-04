@@ -66,6 +66,7 @@ import com.kiseki.app.ui.theme.getDiaryTextStyle
 import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
+import com.kiseki.app.util.MarkdownFormatter
 import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -501,6 +502,19 @@ private fun StorylineEntryCard(
                         // Body preview
                         val cleanBody = TextUtils.stripTrailingTags(entry.body)
                         if (cleanBody.isNotBlank()) {
+                            val primary = MaterialTheme.colorScheme.primary
+                            val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+                            val outline = MaterialTheme.colorScheme.outline
+                            val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+                            val formattedPreview = remember(cleanBody, primary, onSurfaceVariant, outline, surfaceHigh) {
+                                MarkdownFormatter.formatMarkdownPreview(
+                                    text = cleanBody,
+                                    primaryColor = primary,
+                                    onSurfaceVariant = onSurfaceVariant,
+                                    outline = outline,
+                                    surfaceHigh = surfaceHigh
+                                )
+                            }
                             if (isQuote) {
                                 Row(
                                     modifier = Modifier.padding(vertical = 2.dp),
@@ -509,12 +523,12 @@ private fun StorylineEntryCard(
                                     Icon(
                                         imageVector = Icons.Default.FormatQuote,
                                         contentDescription = "Quote",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        tint = onSurfaceVariant.copy(alpha = 0.6f),
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = cleanBody,
+                                        text = formattedPreview,
                                         style = getDiaryTextStyle(diaryFont).copy(
                                             fontStyle = FontStyle.Italic,
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -527,9 +541,9 @@ private fun StorylineEntryCard(
                                 }
                             } else {
                                 Text(
-                                    text = cleanBody,
+                                    text = formattedPreview,
                                     style = getDiaryTextStyle(diaryFont).copy(
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = onSurfaceVariant,
                                         fontSize = 14.sp,
                                         lineHeight = 20.sp
                                     ),

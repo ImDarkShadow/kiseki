@@ -65,7 +65,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Tag
-import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -100,9 +99,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -133,6 +135,8 @@ import com.kiseki.app.ui.theme.getDiaryTextStyle
 import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
+import com.kiseki.app.util.InlineStyle
+import com.kiseki.app.util.MarkdownFormatter
 import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -162,6 +166,27 @@ fun EntryEditorScreen(
     val diaryFont by viewModel.diaryFont.collectAsState()
     val isDark = LocalIsDarkTheme.current
     val customFont = getFontFamily(diaryFont)
+    val bodyFocusRequester = remember { FocusRequester() }
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val outlineColor = MaterialTheme.colorScheme.outline
+    val surfaceHighColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val bodyVisualTransformation = remember(
+        primaryColor,
+        onSurfaceColor,
+        onSurfaceVariantColor,
+        outlineColor,
+        surfaceHighColor
+    ) {
+        MarkdownFormatter.createVisualTransformation(
+            primaryColor = primaryColor,
+            onSurface = onSurfaceColor,
+            onSurfaceVariant = onSurfaceVariantColor,
+            outline = outlineColor,
+            surfaceHigh = surfaceHighColor
+        )
+    }
 
     var viewMode by remember { mutableStateOf(ViewMode.EDIT) }
     var title by remember { mutableStateOf("") }
@@ -321,27 +346,14 @@ fun EntryEditorScreen(
         handleBack()
     }
 
-    fun applyInlineFormat(prefix: String, suffix: String, defaultPlaceholder: String, isBlockPrefix: Boolean = false) {
-        val currentText = bodyValue.text
-        val selection = bodyValue.selection
-        val selectedText = if (selection.start != selection.end) {
-            currentText.substring(selection.min, selection.max)
-        } else {
-            defaultPlaceholder
-        }
-        val effectivePrefix = if (isBlockPrefix) {
-            val needsNewline = selection.min > 0 && currentText[selection.min - 1] != '\n'
-            if (needsNewline) "\n$prefix" else prefix
-        } else {
-            prefix
-        }
-        val formatted = "$effectivePrefix$selectedText$suffix"
-        val newText = currentText.substring(0, selection.min) + formatted + currentText.substring(selection.max)
-        val cursorAfter = selection.min + formatted.length
-        bodyValue = TextFieldValue(
-            text = newText,
-            selection = androidx.compose.ui.text.TextRange(cursorAfter)
-        )
+    val activeFormats = remember(bodyValue) {
+        MarkdownFormatter.detectActiveMarkdownState(bodyValue)
+    }
+
+    fun applyFormattingAction(action: () -> TextFieldValue) {
+        bodyFocusRequester.requestFocus()
+        showMoodPicker = false
+        bodyValue = action()
     }
 
     fun executeSave() {
@@ -647,7 +659,7 @@ fun EntryEditorScreen(
                                 .padding(horizontal = 4.dp)
                         )
 
-                        // Scrollable Markdown format actions
+                        // Scrollable Markdown format actions (Bold, Italic, Strikethrough, Quote, Bullet List)
                         Row(
                             modifier = Modifier
                                 .weight(1f)
@@ -655,72 +667,56 @@ fun EntryEditorScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            IconButton(
-                                onClick = { applyInlineFormat("**", "**", "bold") },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FormatBold,
-                                    contentDescription = "Bold",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("*", "*", "italic") },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FormatItalic,
-                                    contentDescription = "Italic",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("~~", "~~", "text") },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FormatStrikethrough,
-                                    contentDescription = "Strikethrough",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("## ", "\n", "Heading", isBlockPrefix = true) },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Title,
-                                    contentDescription = "Heading",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("> ", "\n", "Quote", isBlockPrefix = true) },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FormatQuote,
-                                    contentDescription = "Quote",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { applyInlineFormat("- ", "\n", "List item", isBlockPrefix = true) },
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                    contentDescription = "Bullet List",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            FormatToolbarButton(
+                                icon = Icons.Default.FormatBold,
+                                contentDescription = "Bold",
+                                isActive = activeFormats.isBold,
+                                onClick = {
+                                    applyFormattingAction {
+                                        MarkdownFormatter.toggleInlineFormat(bodyValue, InlineStyle.BOLD)
+                                    }
+                                }
+                            )
+                            FormatToolbarButton(
+                                icon = Icons.Default.FormatItalic,
+                                contentDescription = "Italic",
+                                isActive = activeFormats.isItalic,
+                                onClick = {
+                                    applyFormattingAction {
+                                        MarkdownFormatter.toggleInlineFormat(bodyValue, InlineStyle.ITALIC)
+                                    }
+                                }
+                            )
+                            FormatToolbarButton(
+                                icon = Icons.Default.FormatStrikethrough,
+                                contentDescription = "Strikethrough",
+                                isActive = activeFormats.isStrikethrough,
+                                onClick = {
+                                    applyFormattingAction {
+                                        MarkdownFormatter.toggleInlineFormat(bodyValue, InlineStyle.STRIKETHROUGH)
+                                    }
+                                }
+                            )
+                            FormatToolbarButton(
+                                icon = Icons.Default.FormatQuote,
+                                contentDescription = "Quote",
+                                isActive = activeFormats.isQuote,
+                                onClick = {
+                                    applyFormattingAction {
+                                        MarkdownFormatter.toggleLinePrefix(bodyValue, "> ")
+                                    }
+                                }
+                            )
+                            FormatToolbarButton(
+                                icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                contentDescription = "Bullet List",
+                                isActive = activeFormats.isBullet,
+                                onClick = {
+                                    applyFormattingAction {
+                                        MarkdownFormatter.toggleLinePrefix(bodyValue, "- ")
+                                    }
+                                }
+                            )
                         }
 
                         if (imeVisible) {
@@ -1017,12 +1013,16 @@ fun EntryEditorScreen(
 
                 BasicTextField(
                     value = bodyValue,
-                    onValueChange = { bodyValue = it },
+                    onValueChange = { next ->
+                        bodyValue = MarkdownFormatter.handleMarkdownNewline(bodyValue, next)
+                    },
                     textStyle = textStyle,
+                    visualTransformation = bodyVisualTransformation,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 160.dp)
+                        .focusRequester(bodyFocusRequester)
                         .onFocusChanged { if (it.isFocused) showMoodPicker = false },
                     decorationBox = { innerTextField ->
                         if (bodyValue.text.isEmpty()) {
@@ -1423,5 +1423,31 @@ fun EntryEditorScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun FormatToolbarButton(
+    icon: ImageVector,
+    contentDescription: String,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (isActive) MaterialTheme.colorScheme.primaryContainer
+                else Color.Transparent
+            )
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
