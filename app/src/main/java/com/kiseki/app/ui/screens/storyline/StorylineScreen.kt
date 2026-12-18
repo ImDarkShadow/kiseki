@@ -72,6 +72,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun StorylineScreen(
@@ -82,6 +83,7 @@ fun StorylineScreen(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val diaryFont by viewModel.diaryFont.collectAsState()
+    val dataVersion by viewModel.vaultDataVersion.collectAsState()
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var isLoadingMore by remember { mutableStateOf(false) }
@@ -92,7 +94,11 @@ fun StorylineScreen(
     fun loadInitial() {
         isLoading = true
         coroutineScope.launch(Dispatchers.IO) {
-            val list = viewModel.journalRepo.findPage(null, pageSize)
+            val list = try {
+                viewModel.journalRepo.findPage(null, pageSize)
+            } catch (_: Exception) {
+                emptyList()
+            }
             withContext(Dispatchers.Main) {
                 entries = list
                 hasMore = list.size >= pageSize
@@ -106,18 +112,22 @@ fun StorylineScreen(
         val last = entries.last()
         isLoadingMore = true
         coroutineScope.launch(Dispatchers.IO) {
-            val more = viewModel.journalRepo.findPage(last.date, pageSize, last.createdAt)
+            val more = try {
+                viewModel.journalRepo.findPage(last.date, pageSize, last.createdAt)
+            } catch (_: Exception) {
+                emptyList()
+            }
             withContext(Dispatchers.Main) {
                 val existingIds = entries.asSequence().map { it.id }.toSet()
                 val appended = more.filterNot { existingIds.contains(it.id) }
                 entries = entries + appended
-                hasMore = more.size >= pageSize
+                hasMore = more.size >= pageSize && appended.isNotEmpty()
                 isLoadingMore = false
             }
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(dataVersion) {
         loadInitial()
     }
 
@@ -329,7 +339,7 @@ private fun YearHeaderItem(year: Int) {
 private fun MonthHeaderItem(year: Int, month: Int) {
     val currentCal = Calendar.getInstance()
     val isCurrent = currentCal.get(Calendar.YEAR) == year && (currentCal.get(Calendar.MONTH) + 1) == month
-    val monthName = DateUtils.monthName(String.format("%04d-%02d-01", year, month))
+    val monthName = DateUtils.monthName(String.format(Locale.US, "%04d-%02d-01", year, month))
 
     Row(
         modifier = Modifier
@@ -373,7 +383,11 @@ private fun StorylineEntryCard(
     onTagClick: (String) -> Unit
 ) {
     val customFont = getFontFamily(diaryFont)
-    val isQuote = entry.entryType == EntryType.QUOTE || entry.body.startsWith("\"") || entry.body.startsWith("“")
+    val trimmedBody = entry.body.trimStart()
+    val isQuote = entry.entryType == EntryType.QUOTE ||
+        trimmedBody.startsWith("\"") ||
+        trimmedBody.startsWith("“") ||
+        trimmedBody.startsWith("> ")
     val hasMedia = entry.media.isNotEmpty()
     val heroMedia = if (hasMedia) entry.media.first() else null
     val extraMedia = if (hasMedia && entry.media.size > 1) entry.media.drop(1) else emptyList()

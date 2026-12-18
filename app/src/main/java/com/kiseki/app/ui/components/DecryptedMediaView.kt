@@ -69,6 +69,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 // Memory-bounded LRU bitmap cache for decrypted images with memory wiping support
 object DecryptedBitmapCache {
@@ -192,7 +193,7 @@ fun DecryptedThumbnail(
             media?.durationMs?.let { dur ->
                 val seconds = (dur / 1000) % 60
                 val minutes = (dur / (1000 * 60)) % 60
-                val durationStr = String.format("%d:%02d", minutes, seconds)
+                val durationStr = String.format(Locale.US, "%d:%02d", minutes, seconds)
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)

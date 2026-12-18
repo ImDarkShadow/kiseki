@@ -306,13 +306,14 @@ fun KisekiSegmentedControl(
 }
 
 /**
- * Unified top header for primary screens with consistent eyebrow, title, and trailing slot.
+ * Unified top header for primary screens with consistent eyebrow, title, optional subtitle, and trailing slot.
  */
 @Composable
 fun KisekiTopHeader(
     eyebrow: String,
-    title: String? = null,
     modifier: Modifier = Modifier,
+    title: String? = null,
+    subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
     Column(
@@ -322,7 +323,9 @@ fun KisekiTopHeader(
             .padding(top = 14.dp, bottom = 14.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 26.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -343,6 +346,15 @@ fun KisekiTopHeader(
                 style = MaterialTheme.typography.headlineLarge.copy(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
+                )
+            )
+        }
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             )
         }

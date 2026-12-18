@@ -46,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -64,6 +63,7 @@ import com.kiseki.app.ui.components.KisekiTopHeader
 import com.kiseki.app.ui.theme.getFontFamily
 import com.kiseki.app.ui.viewmodel.VaultViewModel
 import com.kiseki.app.util.DateUtils
+import com.kiseki.app.util.MarkdownFormatter
 import com.kiseki.app.util.TextUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -79,6 +79,7 @@ fun SearchScreen(
     val diaryFont by viewModel.diaryFont.collectAsState()
     val customFont = getFontFamily(diaryFont)
     val recentSearches by viewModel.recentSearches.collectAsState()
+    val dataVersion by viewModel.vaultDataVersion.collectAsState()
 
     var query by remember { mutableStateOf("") }
     var activeTag by remember(initialTag) { mutableStateOf(initialTag?.lowercase()) }
@@ -86,44 +87,49 @@ fun SearchScreen(
     var searchResults by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            val tags = viewModel.journalRepo.getAllTags()
-            withContext(Dispatchers.Main) {
-                allTags = tags
+    LaunchedEffect(dataVersion) {
+        val tags = withContext(Dispatchers.IO) {
+            try {
+                viewModel.journalRepo.getAllTags()
+            } catch (_: Exception) {
+                emptyList()
             }
         }
+        allTags = tags
     }
 
     // Debounced search effect
-    LaunchedEffect(query, activeTag) {
+    LaunchedEffect(query, activeTag, dataVersion) {
         val currentTag = activeTag
         if (currentTag != null) {
             isSearching = true
-            withContext(Dispatchers.IO) {
-                val entries = viewModel.journalRepo.findByTag(currentTag)
-                val results = entries.map { entry ->
-                    SearchResult(
-                        entry = entry,
-                        snippet = TextUtils.stripTrailingTags(entry.body),
-                        rank = 0.0
-                    )
-                }
-                withContext(Dispatchers.Main) {
-                    searchResults = results
-                    isSearching = false
+            val results = withContext(Dispatchers.IO) {
+                try {
+                    viewModel.journalRepo.findByTag(currentTag).map { entry ->
+                        SearchResult(
+                            entry = entry,
+                            snippet = TextUtils.stripTrailingTags(entry.body),
+                            rank = 0.0
+                        )
+                    }
+                } catch (_: Exception) {
+                    emptyList()
                 }
             }
+            searchResults = results
+            isSearching = false
         } else if (query.trim().length >= 2) {
             isSearching = true
             delay(250) // debounce
-            withContext(Dispatchers.IO) {
-                val results = viewModel.journalRepo.search(query.trim())
-                withContext(Dispatchers.Main) {
-                    searchResults = results
-                    isSearching = false
+            val results = withContext(Dispatchers.IO) {
+                try {
+                    viewModel.journalRepo.search(query.trim())
+                } catch (_: Exception) {
+                    emptyList()
                 }
             }
+            searchResults = results
+            isSearching = false
         } else {
             searchResults = emptyList()
             isSearching = false
@@ -213,7 +219,7 @@ fun SearchScreen(
                             query = ""
                             activeTag = null
                         },
-                        modifier = Modifier.size(38.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -407,10 +413,47 @@ private fun SearchResultCard(
     customFont: androidx.compose.ui.text.font.FontFamily,
     onClick: () -> Unit
 ) {
-    val snippetAnnotated = rememberFtsSnippet(
-        raw = TextUtils.stripTrailingTags(result.snippet),
-        highlightColor = MaterialTheme.colorScheme.onSurface
-    )
+    val cleanSnippet = TextUtils.stripTrailingTags(result.snippet)
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+    val outline = MaterialTheme.colorScheme.outline
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+    val snippetAnnotated = remember(cleanSnippet, primary, onSurface, onSurfaceVariant, outline, surfaceHigh) {
+        val matchedTerms = Regex("<b>(.*?)</b>")
+            .findAll(cleanSnippet)
+            .map { it.groupValues[1] }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .toList()
+        val plainMarkdown = cleanSnippet
+            .replace("<b>", "")
+            .replace("</b>", "")
+            .replace(".…", "…")
+        val formatted = MarkdownFormatter.formatMarkdownPreview(
+            text = plainMarkdown,
+            primaryColor = primary,
+            onSurfaceVariant = onSurfaceVariant,
+            outline = outline,
+            surfaceHigh = surfaceHigh
+        )
+        if (matchedTerms.isEmpty()) {
+            formatted
+        } else {
+            buildAnnotatedString {
+                append(formatted)
+                matchedTerms.forEach { term ->
+                    var searchFrom = 0
+                    while (true) {
+                        val hit = formatted.text.indexOf(term, searchFrom, ignoreCase = true)
+                        if (hit < 0) break
+                        addStyle(SpanStyle(fontWeight = FontWeight.Bold, color = onSurface), hit, hit + term.length)
+                        searchFrom = hit + term.length
+                    }
+                }
+            }
+        }
+    }
 
     KisekiCard(
         onClick = onClick,
@@ -461,29 +504,6 @@ private fun SearchResultCard(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-    }
-}
-
-@Composable
-private fun rememberFtsSnippet(raw: String, highlightColor: Color): AnnotatedString {
-    return remember(raw, highlightColor) {
-        buildAnnotatedString {
-            var idx = 0
-            val regex = Regex("<b>(.*?)</b>")
-            for (match in regex.findAll(raw)) {
-                val start = match.range.first
-                if (start > idx) {
-                    append(raw.substring(idx, start).replace(Regex("<[^>]+>"), ""))
-                }
-                pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = highlightColor))
-                append(match.groupValues[1])
-                pop()
-                idx = match.range.last + 1
-            }
-            if (idx < raw.length) {
-                append(raw.substring(idx).replace(Regex("<[^>]+>"), ""))
-            }
         }
     }
 }

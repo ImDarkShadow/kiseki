@@ -257,6 +257,7 @@ fun EntryEditorScreen(
         val action = pendingCameraAction
         pendingCameraAction = PendingCameraAction.NONE
         if (granted) {
+            viewModel.ignoreNextBackgroundLock()
             when (action) {
                 PendingCameraAction.PHOTO -> {
                     val uri = createTempUri("jpg")
@@ -351,12 +352,16 @@ fun EntryEditorScreen(
     }
 
     fun applyFormattingAction(action: () -> TextFieldValue) {
-        bodyFocusRequester.requestFocus()
+        try {
+            bodyFocusRequester.requestFocus()
+        } catch (_: Exception) {
+        }
         showMoodPicker = false
         bodyValue = action()
     }
 
     fun executeSave() {
+        if (isSaving) return
         val activeExistingCount = existingMedia.count { !deletedMediaIds.contains(it.id) }
         if (title.isBlank() && bodyValue.text.isBlank() && pendingUris.isEmpty() && activeExistingCount == 0) {
             Toast.makeText(context, "Entry cannot be empty", Toast.LENGTH_SHORT).show()
@@ -430,8 +435,11 @@ fun EntryEditorScreen(
                         DecryptedBitmapCache.remove(delId)
                     }
 
-                    selectedMood?.let {
-                        viewModel.moodRepo.setMood(date, it)
+                    val mood = selectedMood
+                    if (mood != null) {
+                        viewModel.moodRepo.setMood(date, mood)
+                    } else if (initialMood != null) {
+                        viewModel.moodRepo.deleteMood(date)
                     }
 
                     viewModel.summaryRepo.refresh(date)
@@ -450,6 +458,7 @@ fun EntryEditorScreen(
 
                 withContext(Dispatchers.Main) {
                     isSaving = false
+                    viewModel.notifyVaultDataChanged()
                     onNavigateBack()
                 }
             } catch (e: Exception) {
@@ -468,7 +477,7 @@ fun EntryEditorScreen(
     }
 
     fun executeDelete() {
-        if (entryId == null) return
+        if (entryId == null || isSaving) return
         isSaving = true
         coroutineScope.launch(Dispatchers.IO) {
             try {
@@ -480,6 +489,7 @@ fun EntryEditorScreen(
                 viewModel.summaryRepo.refresh(date)
                 withContext(Dispatchers.Main) {
                     isSaving = false
+                    viewModel.notifyVaultDataChanged()
                     onNavigateBack()
                 }
             } catch (e: Exception) {
@@ -1364,6 +1374,7 @@ fun EntryEditorScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             showMediaSheet = false
+                            viewModel.ignoreNextBackgroundLock()
                             galleryPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                             )
@@ -1384,6 +1395,7 @@ fun EntryEditorScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             showMediaSheet = false
+                            viewModel.ignoreNextBackgroundLock()
                             if (hasCameraPermission()) {
                                 val uri = createTempUri("jpg")
                                 tempCameraUri = uri
@@ -1409,6 +1421,7 @@ fun EntryEditorScreen(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             showMediaSheet = false
+                            viewModel.ignoreNextBackgroundLock()
                             if (hasCameraPermission()) {
                                 val uri = createTempUri("mp4")
                                 tempCameraUri = uri

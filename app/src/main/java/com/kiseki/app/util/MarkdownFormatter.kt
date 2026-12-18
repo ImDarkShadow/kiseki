@@ -519,7 +519,7 @@ object MarkdownFormatter {
         outline: Color,
         surfaceHigh: Color
     ): AnnotatedString {
-        val lines = text.lines()
+        val lines = text.lines().filter { it.isNotBlank() }
         return buildAnnotatedString {
             lines.forEachIndexed { idx, line ->
                 if (idx > 0) append('\n')

@@ -177,4 +177,19 @@ class MarkdownFormatterTest {
         assertEquals(raw.length, preserved.text.length)
         assertEquals(raw, preserved.text)
     }
+
+    @Test
+    fun previewFormatsInlineAndSkipsBlankLines() {
+        val sample = "**crisp** and *steady*\n\n> Small step\n- Walk"
+        val preview = MarkdownFormatter.formatMarkdownPreview(
+            text = sample,
+            primaryColor = Color.Blue,
+            onSurfaceVariant = Color.Gray,
+            outline = Color.DarkGray,
+            surfaceHigh = Color.LightGray
+        )
+        assertEquals("crisp and steady\nSmall step\n• Walk", preview.text)
+        assertTrue(preview.spanStyles.any { it.item.fontWeight == FontWeight.Bold && it.start == 0 && it.end == 5 })
+        assertTrue(preview.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == 10 && it.end == 16 })
+    }
 }

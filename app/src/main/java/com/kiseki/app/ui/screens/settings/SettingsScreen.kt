@@ -41,6 +41,7 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -87,6 +88,7 @@ fun SettingsScreen(
     val currentThemeMode by viewModel.themeMode.collectAsState()
     val currentFont by viewModel.diaryFont.collectAsState()
     val sessionTimeoutMs by viewModel.sessionLockMs.collectAsState()
+    val dataVersion by viewModel.vaultDataVersion.collectAsState()
 
     var biometricStatus by remember { mutableStateOf<BiometricStatus?>(null) }
     var vaultStats by remember { mutableStateOf<VaultStats?>(null) }
@@ -118,19 +120,24 @@ fun SettingsScreen(
     fun refreshStats() {
         biometricStatus = BiometricLockManager.canAuthenticate(context)
         coroutineScope.launch(Dispatchers.IO) {
-            val stats = viewModel.summaryRepo.getVaultStats(DateUtils.todayLocalDate())
+            val stats = try {
+                viewModel.summaryRepo.getVaultStats(DateUtils.todayLocalDate())
+            } catch (_: Exception) {
+                null
+            }
             withContext(Dispatchers.Main) {
-                vaultStats = stats
+                if (stats != null) vaultStats = stats
             }
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(dataVersion) {
         refreshStats()
     }
 
     fun shareExportedFile(file: File, mimeType: String) {
         try {
+            viewModel.ignoreNextBackgroundLock()
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = mimeType
@@ -152,6 +159,10 @@ fun SettingsScreen(
         pendingImportFile = null
     }
 
+    DisposableEffect(Unit) {
+        onDispose { cleanupTempImportFile() }
+    }
+
     fun executeImport(file: File, pass: String?, fallbackToDialogOnFail: Boolean = false) {
         isImporting = true
         importError = null
@@ -171,7 +182,7 @@ fun SettingsScreen(
                         "Import successful! ${TextUtils.pluralize(res.entriesImported, "entry", "entries")} restored.",
                         Toast.LENGTH_LONG
                     ).show()
-                    refreshStats()
+                    viewModel.notifyVaultDataChanged()
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -236,15 +247,21 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
     ) {
         KisekiTopHeader(
             eyebrow = "KISEKI · PREFERENCES",
-            title = "Settings"
+            title = "Settings",
+            modifier = Modifier.padding(horizontal = 20.dp)
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+        ) {
+            Spacer(modifier = Modifier.height(6.dp))
 
             // APPEARANCE & THEME SECTION
             KisekiSectionHeader(title = "APPEARANCE & THEME")
@@ -342,7 +359,14 @@ fun SettingsScreen(
                     value = "$longestStreak ${if (longestStreak == 1) "day" else "days"}"
                 )
                     SettingsDivider()
-                    SettingsInfoRow(label = "Version", value = "1.0.0 (Native)")
+                    val appVersion = remember(context) {
+                        try {
+                            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.1.0"
+                        } catch (_: Exception) {
+                            "0.1.0"
+                        }
+                    }
+                    SettingsInfoRow(label = "Version", value = appVersion)
                 }
             }
 
@@ -408,6 +432,7 @@ fun SettingsScreen(
                         label = "Import Backup",
                         icon = Icons.Default.Storage,
                         onClick = {
+                            viewModel.ignoreNextBackgroundLock()
                             importDocLauncher.launch(arrayOf("*/*"))
                         }
                     )
@@ -424,12 +449,17 @@ fun SettingsScreen(
                     isExternal = true,
                     onClick = {
                         try {
-                            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/prasandutta/LifeVault"))
+                            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ImDarkShadow/kiseki"))
                             context.startActivity(browserIntent)
                         } catch (_: Exception) {
                             Toast.makeText(context, "No browser app found", Toast.LENGTH_SHORT).show()
                         }
                     }
+                )
+                SettingsDivider()
+                SettingsInfoRow(
+                    label = "License",
+                    value = "GPL-3.0-only"
                 )
             }
 
@@ -457,6 +487,7 @@ fun SettingsScreen(
             }
 
             Spacer(modifier = Modifier.height(36.dp))
+        }
     }
 
     // Theme Mode Dialog

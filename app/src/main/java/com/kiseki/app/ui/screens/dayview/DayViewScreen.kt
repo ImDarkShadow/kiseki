@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,6 +94,7 @@ fun DayViewScreen(
     val isDark = LocalIsDarkTheme.current
 
     val diaryFont by viewModel.diaryFont.collectAsState()
+    val dataVersion by viewModel.vaultDataVersion.collectAsState()
     val customFont = getFontFamily(diaryFont)
 
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
@@ -103,18 +105,21 @@ fun DayViewScreen(
 
     fun refreshDay() {
         scope.launch(Dispatchers.IO) {
-            val list = viewModel.journalRepo.findByDate(currentDate)
-            val sum = viewModel.summaryRepo.findByDate(currentDate)
-            val moodRecord = viewModel.moodRepo.findByDate(currentDate)
-            withContext(Dispatchers.Main) {
-                entries = list
-                summary = sum
-                dayMood = moodRecord?.mood ?: sum?.mood
+            try {
+                val list = viewModel.journalRepo.findByDate(currentDate)
+                val sum = viewModel.summaryRepo.findByDate(currentDate)
+                val moodRecord = viewModel.moodRepo.findByDate(currentDate)
+                withContext(Dispatchers.Main) {
+                    entries = list
+                    summary = sum
+                    dayMood = moodRecord?.mood ?: sum?.mood
+                }
+            } catch (_: Exception) {
             }
         }
     }
 
-    LaunchedEffect(currentDate) {
+    LaunchedEffect(currentDate, dataVersion) {
         refreshDay()
     }
 
@@ -126,17 +131,17 @@ fun DayViewScreen(
         // Top Header Bar
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(56.dp)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(64.dp)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 IconButton(
                     onClick = onBack,
                     modifier = Modifier.size(48.dp)
@@ -237,6 +242,11 @@ fun DayViewScreen(
                         }
                     }
                 }
+                }
+                HorizontalDivider(
+                    thickness = 0.6.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                )
             }
         }
 
@@ -351,7 +361,7 @@ fun DayViewScreen(
                                 ) {
                                     IconButton(
                                         onClick = { onNavigateToEditor(currentDate, entry.id) },
-                                        modifier = Modifier.size(38.dp)
+                                        modifier = Modifier.size(44.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Edit,
@@ -362,7 +372,7 @@ fun DayViewScreen(
                                     }
                                     IconButton(
                                         onClick = { entryToDelete = entry },
-                                        modifier = Modifier.size(38.dp)
+                                        modifier = Modifier.size(44.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
@@ -466,7 +476,7 @@ fun DayViewScreen(
                             viewModel.summaryRepo.refresh(currentDate)
                             withContext(Dispatchers.Main) {
                                 entryToDelete = null
-                                refreshDay()
+                                viewModel.notifyVaultDataChanged()
                             }
                         }
                     }

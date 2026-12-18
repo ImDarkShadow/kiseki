@@ -84,10 +84,11 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val today = remember { DateUtils.todayLocalDate() }
     val diaryFont by viewModel.diaryFont.collectAsState()
+    val dataVersion by viewModel.vaultDataVersion.collectAsState()
     val customFont = getFontFamily(diaryFont)
 
+    var today by remember { mutableStateOf(DateUtils.todayLocalDate()) }
     var todayMood by remember { mutableStateOf<MoodLevel?>(null) }
     var streakStats by remember { mutableStateOf(StreakStats(0, 0)) }
     var writtenToday by remember { mutableStateOf(false) }
@@ -95,94 +96,87 @@ fun HomeScreen(
     var dailyQuote by remember { mutableStateOf<Quote?>(null) }
 
     fun refreshData() {
+        val currentToday = DateUtils.todayLocalDate()
         scope.launch(Dispatchers.IO) {
-            val moodRec = viewModel.moodRepo.findByDate(today)
-            val summary = viewModel.summaryRepo.findByDate(today)
-            val streak = viewModel.summaryRepo.getStreakStats(today)
-            val recents = viewModel.journalRepo.findPage(null, 5)
-            val quote = QuotesManager.getDailyQuote(context, today)
+            try {
+                val moodRec = viewModel.moodRepo.findByDate(currentToday)
+                val summary = viewModel.summaryRepo.findByDate(currentToday)
+                val streak = viewModel.summaryRepo.getStreakStats(currentToday)
+                val recents = viewModel.journalRepo.findPage(null, 5)
+                val quote = QuotesManager.getDailyQuote(context, currentToday)
 
-            withContext(Dispatchers.Main) {
-                todayMood = moodRec?.mood
-                writtenToday = (summary?.entryCount ?: 0) > 0
-                streakStats = streak
-                recentEntries = recents
-                dailyQuote = quote
+                withContext(Dispatchers.Main) {
+                    today = currentToday
+                    todayMood = moodRec?.mood
+                    writtenToday = (summary?.entryCount ?: 0) > 0
+                    streakStats = streak
+                    recentEntries = recents
+                    dailyQuote = quote
+                }
+            } catch (_: Exception) {
             }
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(dataVersion) {
         refreshData()
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
-                bottom = 100.dp
-            )
-        ) {
-            // App Brand Wordmark & Streak Badge
-            item {
-                KisekiTopHeader(
-                    eyebrow = "KISEKI · 軌跡",
-                    trailing = if (streakStats.currentStreak > 0) {
-                        {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.LocalFireDepartment,
-                                        contentDescription = null,
-                                        tint = MoodColors.Bad,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "${streakStats.currentStreak}d",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    )
-                                }
-                            }
+        // Pinned unified header matching Storyline, Pixels, Search, and Settings
+        KisekiTopHeader(
+            eyebrow = "KISEKI · 軌跡",
+            title = DateUtils.getTodayGreeting(),
+            subtitle = DateUtils.formatFullDate(today),
+            modifier = Modifier.padding(horizontal = 20.dp),
+            trailing = if (streakStats.currentStreak > 0) {
+                {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = MoodColors.Bad,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "${streakStats.currentStreak}d",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            )
                         }
-                    } else null
-                )
-            }
-
-            // Editorial Greeting
-            item {
-                Column(modifier = Modifier.padding(bottom = 24.dp)) {
-                    Text(
-                        text = DateUtils.getTodayGreeting(),
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = DateUtils.formatFullDate(today),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
+                    }
                 }
-            }
+            } else null
+        )
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = 6.dp,
+                    bottom = 100.dp
+                )
+            ) {
 
             // Interactive Mood Selector
             item {
@@ -195,10 +189,19 @@ fun HomeScreen(
                     MoodSelectorRow(
                         selectedMood = todayMood,
                         onMoodSelected = { level ->
+                            val currentToday = DateUtils.todayLocalDate()
+                            val clearing = todayMood == level
                             scope.launch(Dispatchers.IO) {
-                                viewModel.moodRepo.setMood(today, level)
-                                viewModel.summaryRepo.refresh(today)
-                                refreshData()
+                                try {
+                                    if (clearing) {
+                                        viewModel.moodRepo.deleteMood(currentToday)
+                                    } else {
+                                        viewModel.moodRepo.setMood(currentToday, level)
+                                    }
+                                    viewModel.summaryRepo.refresh(currentToday)
+                                    viewModel.notifyVaultDataChanged()
+                                } catch (_: Exception) {
+                                }
                             }
                         }
                     )
@@ -301,23 +304,24 @@ fun HomeScreen(
             }
         }
 
-        // Floating Action Button (only shown when entries exist, preventing collision with empty state CTA)
-        if (recentEntries.isNotEmpty()) {
-            FloatingActionButton(
-                onClick = { onNavigateToEditor(today, null) },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = CircleShape,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(20.dp)
-                    .size(54.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "New Entry",
-                    modifier = Modifier.size(24.dp)
-                )
+            // Floating Action Button (only shown when entries exist, preventing collision with empty state CTA)
+            if (recentEntries.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = { onNavigateToEditor(today, null) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(20.dp)
+                        .size(54.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "New Entry",
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
     }
