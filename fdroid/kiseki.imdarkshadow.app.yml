@@ -14,12 +14,12 @@ Repo: https://github.com/ImDarkShadow/kiseki.git
 Builds:
   - versionName: 0.1.0
     versionCode: 1
-    commit: v0.1.0
+    commit: 0037897bc18a32854ce6c7dfca08502da3e637a8
     subdir: app
     gradle:
       - yes
 
-AutoUpdateMode: Version v%v
+AutoUpdateMode: Version
 UpdateCheckMode: Tags
 CurrentVersion: 0.1.0
 CurrentVersionCode: 1
