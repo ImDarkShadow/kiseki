@@ -1,0 +1,14 @@
+Kiseki (軌跡) is an offline, encrypted journal and mood tracker for Android. Your notes, photos, and videos stay encrypted on your device with no accounts, analytics, or network access required.
+
+Features:
+* Encrypted vault backed by SQLCipher (AES-256) with Argon2id password key derivation
+* Private photo and video attachments encrypted at rest with AES-256-CBC and HMAC-SHA256
+* Optional biometric unlock (fingerprint / device credentials) and configurable auto-lock timeout
+* Markdown editor with live formatting for bold, italic, strikethrough, quotes, and bullet lists
+* Mood logging and Year in Pixels calendar view (monthly and continuous grid layouts)
+* Chronological storyline timeline and per-day memory viewer
+* Full-text search across entries and tags (SQLite FTS5)
+* Portable encrypted vault backup export and import (.kvault archive)
+* Multiple diary fonts and light/dark/system themes
+
+Note: Kiseki is in active early development (pre-1.0); expect regular fixes and refinements. Keep backups of important entries before upgrading early builds.

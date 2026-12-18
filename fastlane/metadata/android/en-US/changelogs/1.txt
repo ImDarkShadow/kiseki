@@ -1,0 +1,6 @@
+Initial release (0.1.0):
+- Encrypted SQLCipher journal database with Argon2id key derivation and biometric unlock
+- Encrypted AES-256-CBC + HMAC-SHA256 photo and video attachments
+- Markdown editor with live formatting and preview
+- Mood tracking, Year in Pixels grid, Storyline view, and FTS5 search
+- Encrypted .kvault vault export and import

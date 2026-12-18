@@ -1,0 +1,1 @@
+Offline encrypted journal with mood tracking and private media attachments.

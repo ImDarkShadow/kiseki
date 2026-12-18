@@ -1,0 +1,25 @@
+Categories:
+  - Writing
+License: GPL-3.0-only
+AuthorName: Pritam Das
+SourceCode: https://github.com/ImDarkShadow/kiseki
+IssueTracker: https://github.com/ImDarkShadow/kiseki/issues
+Changelog: https://github.com/ImDarkShadow/kiseki/releases
+
+AutoName: Kiseki
+
+RepoType: git
+Repo: https://github.com/ImDarkShadow/kiseki.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 1
+    commit: v0.1.0
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version v%v
+UpdateCheckMode: Tags
+CurrentVersion: 0.1.0
+CurrentVersionCode: 1

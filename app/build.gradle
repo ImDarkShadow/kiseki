@@ -7,18 +7,21 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId "com.kiseki.app"
+        applicationId "kiseki.imdarkshadow.app"
         minSdk 24
         targetSdk 36
         versionCode 1
-        versionName "1.0"
-        ndk {
-            abiFilters "arm64-v8a", "x86_64"
-        }
+        versionName "0.1.0"
     }
 
     buildFeatures {
         compose true
+    }
+
+    dependenciesInfo {
+        // Required for F-Droid: exclude encrypted Google dependency metadata blobs
+        includeInApk = false
+        includeInBundle = false
     }
 
     testOptions {
@@ -34,18 +37,8 @@ android {
         jvmTarget = "21"
     }
 
-    signingConfigs {
-        debug {
-            storeFile file('debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
-        }
-    }
-
     buildTypes {
         debug {
-            signingConfig signingConfigs.debug
         }
         release {
             minifyEnabled false
