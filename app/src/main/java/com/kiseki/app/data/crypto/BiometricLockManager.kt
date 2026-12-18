@@ -2,11 +2,11 @@ package com.kiseki.app.data.crypto
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
-import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -30,14 +30,11 @@ object BiometricLockManager {
     fun canAuthenticate(context: Context): BiometricStatus {
         val biometricManager = BiometricManager.from(context)
         val strongAuth = biometricManager.canAuthenticate(BIOMETRIC_STRONG)
-        val weakAuth = biometricManager.canAuthenticate(BIOMETRIC_WEAK)
 
-        val isHardwareAvailable = (strongAuth != BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE &&
-                weakAuth != BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE) &&
+        val isHardwareAvailable = strongAuth != BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE &&
                 strongAuth != BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED
 
-        val isEnrolled = strongAuth == BiometricManager.BIOMETRIC_SUCCESS ||
-                weakAuth == BiometricManager.BIOMETRIC_SUCCESS
+        val isEnrolled = strongAuth == BiometricManager.BIOMETRIC_SUCCESS
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val hasStoredKey = prefs.getString(KEY_CIPHERTEXT, null) != null
@@ -188,6 +185,9 @@ object BiometricLockManager {
                 .build()
 
             prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cipher))
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            disableBiometric(activity)
+            onError("Biometrics changed on this device. Unlock with password and re-enable fingerprint lock.")
         } catch (e: Exception) {
             onError(e.message ?: "Biometric unlock error")
         }

@@ -54,6 +54,11 @@ class MoodRepository(private val dbManager: DatabaseManager) {
         )
     }
 
+    fun deleteMood(date: String) {
+        val db = dbManager.getDb()
+        db.delete("moods", "date = ?", arrayOf(date))
+    }
+
     fun findByDate(date: String): MoodRecord? {
         val db = dbManager.getDb()
         val cursor = db.rawQuery(

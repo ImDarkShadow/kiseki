@@ -4,10 +4,17 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.util.Arrays
 
 class CryptoEngineTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun testHexConversionRoundTrip() {
@@ -80,5 +87,34 @@ class CryptoEngineTest {
         val encrypted = CryptoEngine.encryptBytes(plaintext, key1)
 
         CryptoEngine.decryptBytes(encrypted, key2)
+    }
+
+    @Test
+    fun testDecryptToBitmapHandlesTruncatedFileWithoutNegativeArraySize() {
+        val key = CryptoEngine.randomBytes(32)
+        val tinyFile = tempFolder.newFile("truncated.enc")
+        tinyFile.writeBytes(byteArrayOf(0x4c, 0x56, 0x4d, 0x31, 0x01, 0x02))
+
+        try {
+            CryptoEngine.decryptToBitmap(tinyFile, key)
+            fail("Expected SecurityException for truncated header")
+        } catch (_: SecurityException) {
+            // Expected safe rejection instead of NegativeArraySizeException
+        }
+    }
+
+    @Test
+    fun testDecryptFileRejectsTruncatedAndCleansDestination() {
+        val key = CryptoEngine.randomBytes(32)
+        val badSource = tempFolder.newFile("bad.enc")
+        badSource.writeBytes(CryptoEngine.MAGIC + ByteArray(20)) // Missing full HMAC
+
+        val dest = File(tempFolder.root, "out.mp4")
+        try {
+            CryptoEngine.decryptFile(badSource, dest, key)
+            fail("Expected SecurityException for truncated header")
+        } catch (_: SecurityException) {
+            assertFalse(dest.exists())
+        }
     }
 }

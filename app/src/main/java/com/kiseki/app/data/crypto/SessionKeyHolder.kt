@@ -18,6 +18,9 @@ class SessionKeyHolder {
         get() = _vaultId ?: throw IllegalStateException("Vault is locked. No active vault ID.")
 
     fun setSession(key: ByteArray, id: String) {
+        if (_masterKey !== key) {
+            _masterKey?.fill(0)
+        }
         _masterKey = key
         _vaultId = id
     }

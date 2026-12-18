@@ -42,10 +42,16 @@ class JournalRepository(private val dbManager: DatabaseManager) {
             putNull("deletedAt")
         }
 
-        db.insertWithOnConflict("entries", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        db.beginTransaction()
+        try {
+            db.insertWithOnConflict("entries", null, values, SQLiteDatabase.CONFLICT_REPLACE)
 
-        if (tags.isNotEmpty()) {
-            saveTagsForEntry(id, tags)
+            if (tags.isNotEmpty()) {
+                saveTagsForEntry(id, tags)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
 
         val entry = JournalEntry(
@@ -88,10 +94,16 @@ class JournalRepository(private val dbManager: DatabaseManager) {
             put("updatedAt", now)
         }
 
-        db.update("entries", values, "id = ?", arrayOf(id))
+        db.beginTransaction()
+        try {
+            db.update("entries", values, "id = ?", arrayOf(id))
 
-        if (tags != null) {
-            saveTagsForEntry(id, tags)
+            if (tags != null) {
+                saveTagsForEntry(id, tags)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
 
         return findById(id)
@@ -200,7 +212,7 @@ class JournalRepository(private val dbManager: DatabaseManager) {
 
         try {
             val sql = """
-                SELECT e.*, snippet(fts_entries, 3, '<b>', '</b>', '...', 32) AS snippet, rank
+                SELECT e.*, snippet(fts_entries, 3, '<b>', '</b>', '…', 32) AS snippet, rank
                 FROM fts_entries
                 JOIN entries e ON fts_entries.entryId = e.id
                 WHERE fts_entries MATCH ? AND e.deletedAt IS NULL
@@ -339,88 +351,91 @@ class JournalRepository(private val dbManager: DatabaseManager) {
         val db = dbManager.getDb()
 
         val entryIds = entries.map { it.id }
-        val placeholders = entryIds.joinToString(",") { "?" }
-
-        // Attach tags
-        val tagSql = """
-            SELECT et.entryId, t.id, t.name, t.color, t.createdAt, t.updatedAt, t.deletedAt
-            FROM entry_tags et
-            JOIN tags t ON et.tagId = t.id
-            WHERE et.entryId IN ($placeholders) AND t.deletedAt IS NULL
-            ORDER BY t.name ASC
-        """.trimIndent()
-
         val tagsByEntry = mutableMapOf<String, MutableList<Tag>>()
-        val tagCursor = db.rawQuery(tagSql, entryIds.toTypedArray())
-        tagCursor.use {
-            val entryIdIdx = it.getColumnIndex("entryId")
-            val idIdx = it.getColumnIndex("id")
-            val nameIdx = it.getColumnIndex("name")
-            val colorIdx = it.getColumnIndex("color")
-            val cIdx = it.getColumnIndex("createdAt")
-            val uIdx = it.getColumnIndex("updatedAt")
-            val dIdx = it.getColumnIndex("deletedAt")
-
-            while (it.moveToNext()) {
-                val eId = it.getString(entryIdIdx)
-                val tag = Tag(
-                    id = it.getString(idIdx),
-                    name = it.getString(nameIdx),
-                    color = if (colorIdx >= 0) it.getString(colorIdx) else null,
-                    createdAt = it.getString(cIdx),
-                    updatedAt = it.getString(uIdx),
-                    deletedAt = if (dIdx >= 0) it.getString(dIdx) else null
-                )
-                tagsByEntry.getOrPut(eId) { mutableListOf() }.add(tag)
-            }
-        }
-
-        // Attach media
-        val mediaSql = """
-            SELECT * FROM media
-            WHERE entryId IN ($placeholders) AND deletedAt IS NULL
-            ORDER BY sortOrder ASC, createdAt ASC
-        """.trimIndent()
-
         val mediaByEntry = mutableMapOf<String, MutableList<MediaAttachment>>()
-        val mediaCursor = db.rawQuery(mediaSql, entryIds.toTypedArray())
-        mediaCursor.use {
-            val idIdx = it.getColumnIndex("id")
-            val eIdIdx = it.getColumnIndex("entryId")
-            val typeIdx = it.getColumnIndex("mediaType")
-            val mimeIdx = it.getColumnIndex("mimeType")
-            val fileIdx = it.getColumnIndex("fileName")
-            val sizeIdx = it.getColumnIndex("fileSizeBytes")
-            val origSizeIdx = it.getColumnIndex("originalSizeBytes")
-            val wIdx = it.getColumnIndex("width")
-            val hIdx = it.getColumnIndex("height")
-            val durIdx = it.getColumnIndex("durationMs")
-            val thumbIdx = it.getColumnIndex("thumbnailId")
-            val sortIdx = it.getColumnIndex("sortOrder")
-            val cIdx = it.getColumnIndex("createdAt")
-            val uIdx = it.getColumnIndex("updatedAt")
-            val dIdx = it.getColumnIndex("deletedAt")
 
-            while (it.moveToNext()) {
-                val eId = it.getString(eIdIdx)
-                val attachment = MediaAttachment(
-                    id = it.getString(idIdx),
-                    entryId = eId,
-                    mediaType = MediaType.fromString(it.getString(typeIdx)),
-                    mimeType = it.getString(mimeIdx),
-                    fileName = it.getString(fileIdx),
-                    fileSizeBytes = it.getLong(sizeIdx),
-                    originalSizeBytes = it.getLong(origSizeIdx),
-                    width = if (wIdx >= 0 && !it.isNull(wIdx)) it.getInt(wIdx) else null,
-                    height = if (hIdx >= 0 && !it.isNull(hIdx)) it.getInt(hIdx) else null,
-                    durationMs = if (durIdx >= 0 && !it.isNull(durIdx)) it.getLong(durIdx) else null,
-                    thumbnailId = if (thumbIdx >= 0) it.getString(thumbIdx) else null,
-                    sortOrder = if (sortIdx >= 0) it.getInt(sortIdx) else 0,
-                    createdAt = it.getString(cIdx),
-                    updatedAt = it.getString(uIdx),
-                    deletedAt = if (dIdx >= 0) it.getString(dIdx) else null
-                )
-                mediaByEntry.getOrPut(eId) { mutableListOf() }.add(attachment)
+        // Chunk IDs cleanly below SQLite's 999 host-parameter limit
+        for (chunk in entryIds.chunked(500)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val chunkArgs = chunk.toTypedArray()
+
+            // Attach tags
+            val tagSql = """
+                SELECT et.entryId, t.id, t.name, t.color, t.createdAt, t.updatedAt, t.deletedAt
+                FROM entry_tags et
+                JOIN tags t ON et.tagId = t.id
+                WHERE et.entryId IN ($placeholders) AND t.deletedAt IS NULL
+                ORDER BY t.name ASC
+            """.trimIndent()
+
+            db.rawQuery(tagSql, chunkArgs).use {
+                val entryIdIdx = it.getColumnIndex("entryId")
+                val idIdx = it.getColumnIndex("id")
+                val nameIdx = it.getColumnIndex("name")
+                val colorIdx = it.getColumnIndex("color")
+                val cIdx = it.getColumnIndex("createdAt")
+                val uIdx = it.getColumnIndex("updatedAt")
+                val dIdx = it.getColumnIndex("deletedAt")
+
+                while (it.moveToNext()) {
+                    val eId = it.getString(entryIdIdx)
+                    val tag = Tag(
+                        id = it.getString(idIdx),
+                        name = it.getString(nameIdx),
+                        color = if (colorIdx >= 0) it.getString(colorIdx) else null,
+                        createdAt = it.getString(cIdx),
+                        updatedAt = it.getString(uIdx),
+                        deletedAt = if (dIdx >= 0) it.getString(dIdx) else null
+                    )
+                    tagsByEntry.getOrPut(eId) { mutableListOf() }.add(tag)
+                }
+            }
+
+            // Attach media
+            val mediaSql = """
+                SELECT * FROM media
+                WHERE entryId IN ($placeholders) AND deletedAt IS NULL
+                ORDER BY sortOrder ASC, createdAt ASC
+            """.trimIndent()
+
+            db.rawQuery(mediaSql, chunkArgs).use {
+                val idIdx = it.getColumnIndex("id")
+                val eIdIdx = it.getColumnIndex("entryId")
+                val typeIdx = it.getColumnIndex("mediaType")
+                val mimeIdx = it.getColumnIndex("mimeType")
+                val fileIdx = it.getColumnIndex("fileName")
+                val sizeIdx = it.getColumnIndex("fileSizeBytes")
+                val origSizeIdx = it.getColumnIndex("originalSizeBytes")
+                val wIdx = it.getColumnIndex("width")
+                val hIdx = it.getColumnIndex("height")
+                val durIdx = it.getColumnIndex("durationMs")
+                val thumbIdx = it.getColumnIndex("thumbnailId")
+                val sortIdx = it.getColumnIndex("sortOrder")
+                val cIdx = it.getColumnIndex("createdAt")
+                val uIdx = it.getColumnIndex("updatedAt")
+                val dIdx = it.getColumnIndex("deletedAt")
+
+                while (it.moveToNext()) {
+                    val eId = it.getString(eIdIdx)
+                    val attachment = MediaAttachment(
+                        id = it.getString(idIdx),
+                        entryId = eId,
+                        mediaType = MediaType.fromString(it.getString(typeIdx)),
+                        mimeType = it.getString(mimeIdx),
+                        fileName = it.getString(fileIdx),
+                        fileSizeBytes = it.getLong(sizeIdx),
+                        originalSizeBytes = it.getLong(origSizeIdx),
+                        width = if (wIdx >= 0 && !it.isNull(wIdx)) it.getInt(wIdx) else null,
+                        height = if (hIdx >= 0 && !it.isNull(hIdx)) it.getInt(hIdx) else null,
+                        durationMs = if (durIdx >= 0 && !it.isNull(durIdx)) it.getLong(durIdx) else null,
+                        thumbnailId = if (thumbIdx >= 0) it.getString(thumbIdx) else null,
+                        sortOrder = if (sortIdx >= 0) it.getInt(sortIdx) else 0,
+                        createdAt = it.getString(cIdx),
+                        updatedAt = it.getString(uIdx),
+                        deletedAt = if (dIdx >= 0) it.getString(dIdx) else null
+                    )
+                    mediaByEntry.getOrPut(eId) { mutableListOf() }.add(attachment)
+                }
             }
         }
 

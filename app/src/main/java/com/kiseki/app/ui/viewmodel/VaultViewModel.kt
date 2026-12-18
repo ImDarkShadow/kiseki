@@ -71,6 +71,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val _recentSearches = MutableStateFlow<List<String>>(emptyList())
     val recentSearches: StateFlow<List<String>> = _recentSearches.asStateFlow()
 
+    // Incremented on vault mutations (save, delete, mood change, backup restore) so active screens refresh cleanly
+    private val _vaultDataVersion = MutableStateFlow(0)
+    val vaultDataVersion: StateFlow<Int> = _vaultDataVersion.asStateFlow()
+
+    fun notifyVaultDataChanged() {
+        _vaultDataVersion.value += 1
+    }
+
     fun addRecentSearch(term: String) {
         val clean = term.trim()
         if (clean.length < 2) return
@@ -84,7 +92,14 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val prefs = application.getSharedPreferences("kiseki_settings", Context.MODE_PRIVATE)
+    @Volatile
     private var backgroundTimestamp: Long? = null
+    @Volatile
+    private var suppressNextBackgroundLock = false
+
+    fun ignoreNextBackgroundLock() {
+        suppressNextBackgroundLock = true
+    }
 
     init {
         checkVaultExists()
@@ -175,9 +190,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val vaultId = UUID.randomUUID().toString()
             val now = DateUtils.nowISO()
 
+            val appVer = try {
+                val ctx = getApplication<Application>()
+                ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "0.1.0"
+            } catch (_: Exception) {
+                "0.1.0"
+            }
             val metaJson = JSONObject().apply {
                 put("vaultVersion", 1)
-                put("appVersion", "1.0")
+                put("appVersion", appVer)
                 put("vaultId", vaultId)
                 put("createdAt", now)
                 put("kdf", JSONObject().apply {
@@ -193,8 +214,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     put("hmac", "sha512")
                 })
                 put("mediaEncryption", JSONObject().apply {
-                    put("algorithm", "aes-256-gcm")
-                    put("keySource", "hkdf-from-master")
+                    put("algorithm", "aes-256-cbc-hmac-sha256")
+                    put("keySource", "master-key")
                 })
             }
 
@@ -287,6 +308,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun lockVault() {
+        backgroundTimestamp = null
+        suppressNextBackgroundLock = false
         sessionKeyHolder.clearSession()
         dbManager.close()
         storage.clearTempCache()
@@ -315,12 +338,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onAppBackgrounded() {
-        if (_isUnlocked.value) {
+        if (_isUnlocked.value && !suppressNextBackgroundLock) {
             backgroundTimestamp = System.currentTimeMillis()
         }
     }
 
     fun onAppForegrounded() {
+        suppressNextBackgroundLock = false
         val bgTime = backgroundTimestamp
         backgroundTimestamp = null
         if (bgTime != null && _isUnlocked.value) {

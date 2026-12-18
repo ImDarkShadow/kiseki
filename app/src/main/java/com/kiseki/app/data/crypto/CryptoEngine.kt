@@ -158,21 +158,26 @@ object CryptoEngine {
             mac.init(macKey)
 
             if (isMagic) {
-                fis.read(iv)
-                fis.read(expectedHmac)
+                if (readExact(fis, iv) != 16 || readExact(fis, expectedHmac) != 32) {
+                    throw SecurityException("Encrypted file header is truncated or corrupted.")
+                }
                 mac.update(MAGIC)
                 mac.update(iv)
-            } else {
+            } else if (readMagic == 4) {
                 System.arraycopy(header, 0, iv, 0, 4)
-                fis.read(iv, 4, 12)
-                fis.read(expectedHmac)
+                if (readExact(fis, iv, 4, 12) != 12 || readExact(fis, expectedHmac) != 32) {
+                    throw SecurityException("Encrypted file header is truncated or corrupted.")
+                }
                 mac.update(iv)
+            } else {
+                throw SecurityException("Encrypted file header is truncated or corrupted.")
             }
 
             val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
             cipher.init(Cipher.DECRYPT_MODE, secretKey, IvParameterSpec(iv))
 
             val fos = FileOutputStream(destFile)
+            var succeeded = false
             try {
                 val buffer = ByteArray(64 * 1024)
                 var bytesRead: Int
@@ -187,8 +192,6 @@ object CryptoEngine {
 
                 val computedHmac = mac.doFinal()
                 if (!MessageDigest.isEqual(expectedHmac, computedHmac)) {
-                    fos.close()
-                    destFile.delete()
                     throw SecurityException("Authentication Failed: The file is corrupted or tampered with.")
                 }
 
@@ -196,8 +199,12 @@ object CryptoEngine {
                 if (finalChunk != null && finalChunk.isNotEmpty()) {
                     fos.write(finalChunk)
                 }
+                succeeded = true
             } finally {
                 fos.close()
+                if (!succeeded && destFile.exists()) {
+                    destFile.delete()
+                }
             }
         }
 
@@ -236,26 +243,36 @@ object CryptoEngine {
 
             val cipherOffset: Long
             if (isMagic) {
-                fis.read(iv)
-                fis.read(expectedHmac)
+                if (readExact(fis, iv) != 16 || readExact(fis, expectedHmac) != 32) {
+                    throw SecurityException("Encrypted media header is truncated or corrupted.")
+                }
                 mac.update(MAGIC)
                 mac.update(iv)
                 cipherOffset = 4L + 16L + 32L
-            } else {
+            } else if (readMagic == 4) {
                 System.arraycopy(header, 0, iv, 0, 4)
-                fis.read(iv, 4, 12)
-                fis.read(expectedHmac)
+                if (readExact(fis, iv, 4, 12) != 12 || readExact(fis, expectedHmac) != 32) {
+                    throw SecurityException("Encrypted media header is truncated or corrupted.")
+                }
                 mac.update(iv)
                 cipherOffset = 16L + 32L
+            } else {
+                throw SecurityException("Encrypted media header is truncated or corrupted.")
             }
 
             val cipherLength = sourceFile.length() - cipherOffset
+            if (cipherLength <= 0L || cipherLength > 64L * 1024L * 1024L) {
+                throw SecurityException("Invalid encrypted media payload size: $cipherLength")
+            }
             val cipherBytes = ByteArray(cipherLength.toInt())
             var totalRead = 0
             while (totalRead < cipherLength) {
                 val r = fis.read(cipherBytes, totalRead, (cipherLength - totalRead).toInt())
                 if (r == -1) break
                 totalRead += r
+            }
+            if (totalRead != cipherBytes.size) {
+                throw SecurityException("Encrypted media payload is truncated.")
             }
 
             mac.update(cipherBytes, 0, totalRead)
@@ -347,11 +364,7 @@ object CryptoEngine {
         if (!MessageDigest.isEqual(expectedHmac, computedHmac)) {
             // Also check legacy string concatenation format HMAC
             val ivHex = bytesToHex(iv)
-            val b64Cipher = try {
-                android.util.Base64.encodeToString(ciphertext, android.util.Base64.NO_WRAP)
-            } catch (_: Throwable) {
-                java.util.Base64.getEncoder().encodeToString(ciphertext)
-            }
+            val b64Cipher = org.bouncycastle.util.encoders.Base64.toBase64String(ciphertext)
             val legacyMac = Mac.getInstance("HmacSHA256")
             legacyMac.init(macKey)
             legacyMac.update((ivHex + b64Cipher).toByteArray(Charsets.UTF_8))
@@ -365,6 +378,16 @@ object CryptoEngine {
         val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
         cipher.init(Cipher.DECRYPT_MODE, secretKey, IvParameterSpec(iv))
         return cipher.doFinal(ciphertext)
+    }
+
+    private fun readExact(stream: InputStream, dest: ByteArray, offset: Int = 0, length: Int = dest.size): Int {
+        var readTotal = 0
+        while (readTotal < length) {
+            val r = stream.read(dest, offset + readTotal, length - readTotal)
+            if (r == -1) break
+            readTotal += r
+        }
+        return readTotal
     }
 
     fun hexToBytes(hex: String): ByteArray {

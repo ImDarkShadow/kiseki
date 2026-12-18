@@ -377,16 +377,24 @@ class ExportImportService(
         val media = payload.optJSONArray("media") ?: JSONArray()
 
         val affectedDates = mutableSetOf<String>()
-        val mediaDir = storage.mediaDir
         val knownEntryIds = mutableSetOf<String>()
+        val knownTagIds = mutableSetOf<String>()
         val tagIdRemap = mutableMapOf<String, String>()
+        var importedEntriesCount = 0
+        var importedMoodsCount = 0
+        var importedMediaCount = 0
 
         db.beginTransaction()
         try {
-            // Seed knownEntryIds with existing entries in DB
+            // Seed known IDs with existing entries and tags in DB
             db.rawQuery("SELECT id FROM entries", null).use { cur ->
                 while (cur.moveToNext()) {
                     knownEntryIds.add(cur.getString(0))
+                }
+            }
+            db.rawQuery("SELECT id FROM tags", null).use { cur ->
+                while (cur.moveToNext()) {
+                    knownTagIds.add(cur.getString(0))
                 }
             }
 
@@ -416,6 +424,7 @@ class ExportImportService(
                     }
                 }
                 db.insertWithOnConflict("entries", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                importedEntriesCount++
             }
 
             // 2. moods
@@ -424,7 +433,7 @@ class ExportImportService(
                 val id = m.optString("id")
                 val date = m.optString("date")
                 val mood = m.optInt("mood", 0)
-                if (id.isEmpty() || date.isEmpty() || mood <= 0) continue
+                if (id.isEmpty() || date.isEmpty() || mood !in 1..5) continue
                 affectedDates.add(date)
 
                 val rawEntryId = if (m.has("entryId") && !m.isNull("entryId")) m.getString("entryId") else null
@@ -446,6 +455,7 @@ class ExportImportService(
                     }
                 }
                 db.insertWithOnConflict("moods", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                importedMoodsCount++
             }
 
             // 3. tags (resolve existing tag ID by unique name to prevent FK errors in entry_tags)
@@ -471,7 +481,9 @@ class ExportImportService(
 
                 db.rawQuery("SELECT id FROM tags WHERE name = ? LIMIT 1", arrayOf(name)).use { cur ->
                     if (cur.moveToFirst()) {
-                        tagIdRemap[id] = cur.getString(0)
+                        val resolvedId = cur.getString(0)
+                        tagIdRemap[id] = resolvedId
+                        knownTagIds.add(resolvedId)
                     }
                 }
             }
@@ -482,7 +494,9 @@ class ExportImportService(
                 val entryId = et.optString("entryId")
                 val backupTagId = et.optString("tagId")
                 val resolvedTagId = tagIdRemap[backupTagId] ?: backupTagId
-                if (entryId.isEmpty() || resolvedTagId.isEmpty() || !knownEntryIds.contains(entryId)) continue
+                if (entryId.isEmpty() || resolvedTagId.isEmpty() ||
+                    !knownEntryIds.contains(entryId) || !knownTagIds.contains(resolvedTagId)
+                ) continue
 
                 val values = android.content.ContentValues().apply {
                     put("entryId", entryId)
@@ -499,6 +513,12 @@ class ExportImportService(
                 val entryId = med.optString("entryId")
                 val fileName = med.optString("fileName")
                 if (id.isEmpty() || entryId.isEmpty() || fileName.isEmpty() || !knownEntryIds.contains(entryId)) continue
+
+                val destMediaFile = try {
+                    storage.getMediaFile(fileName)
+                } catch (_: SecurityException) {
+                    continue
+                }
 
                 val values = android.content.ContentValues().apply {
                     put("id", id)
@@ -522,12 +542,13 @@ class ExportImportService(
                     }
                 }
                 db.insertWithOnConflict("media", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                importedMediaCount++
 
                 val fileBase64 = med.optString("fileBase64")
                 if (fileBase64.isNotEmpty()) {
                     try {
                         val bytes = Base64.decode(fileBase64, Base64.NO_WRAP)
-                        File(mediaDir, fileName).writeBytes(bytes)
+                        destMediaFile.writeBytes(bytes)
                     } catch (_: Exception) {}
                 }
             }
@@ -538,9 +559,9 @@ class ExportImportService(
         }
 
         // 6. Refresh summaries and rebuild FTS
-        for (date in affectedDates) {
+        if (affectedDates.isNotEmpty()) {
             try {
-                summaryRepo.refresh(date)
+                summaryRepo.bulkRefresh(affectedDates.toList())
             } catch (_: Exception) {}
         }
         try {
@@ -548,9 +569,9 @@ class ExportImportService(
         } catch (_: Exception) {}
 
         return ImportResult(
-            entriesImported = entries.length(),
-            moodsImported = moods.length(),
-            mediaImported = media.length()
+            entriesImported = importedEntriesCount,
+            moodsImported = importedMoodsCount,
+            mediaImported = importedMediaCount
         )
     }
 
